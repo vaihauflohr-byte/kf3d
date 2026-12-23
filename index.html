@@ -29,6 +29,7 @@
 <nav id="onglets" role="tablist" aria-label="Rubriques" hidden><div class="large">
   <button type="button" role="tab" id="ong-imprimer" aria-controls="vue-imprimer">À imprimer <b></b></button>
   <button type="button" role="tab" id="ong-livraison" aria-controls="vue-livraison">Livraison <b></b></button>
+  <button type="button" role="tab" id="ong-retrait" aria-controls="vue-retrait">Retrait <b></b></button>
 </div></nav>
 
 <main class="large">
@@ -47,9 +48,12 @@
   <p class="note" id="rappel" hidden>Quand tous les porte-clés d'une commande sont cochés « Imprimé », le client reçoit son message « ta commande est prête ». Il part à 8 h 37, 11 h 37, 14 h 37 ou 17 h 37.</p>
   </div>
   <div id="vue-livraison" role="tabpanel" aria-labelledby="ong-livraison" hidden>
-    <p id="resume"></p>
-    <div id="tournee"></div>
-    <details id="livres" hidden><summary id="livresmot"></summary><div id="listelivres"></div></details>
+    <p class="resume"></p><div class="tournee"></div>
+    <details class="livres" hidden><summary></summary><div></div></details>
+  </div>
+  <div id="vue-retrait" role="tabpanel" aria-labelledby="ong-retrait" hidden>
+    <p class="resume"></p><div class="tournee"></div>
+    <details class="livres" hidden><summary></summary><div></div></details>
   </div>
   <div id="pied" hidden>
     <p id="ajout" hidden></p><button id="installer" type="button" hidden>Installer l'appli</button>

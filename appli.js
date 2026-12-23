@@ -304,24 +304,35 @@ function argent(f) {
   if (f.flou) return { mot: 'Acompte versé, reste à vérifier', du: 0, alerte: true };
   return { mot: (f.s === 'non' ? 'Rien versé : ' : 'Reste ') + francs(doit(f)), du: doit(f), alerte: true };
 }
+const ONGLETS = { imprimer: 'Porte-clés à imprimer', livraison: 'Livraison', retrait: 'Retrait à Mataiea' };
+const MOT = { livraison: 'livré', retrait: 'récupéré' };
+// La commune où livrer ; vide = le client vient chercher sa commande. « Mataiea » avec un lieu est une livraison.
+function ou(f) {
+  const w = (desCmds(f)[0] || {}).w || '';
+  return f.u || (!f.v || /^retrait/i.test(w) || /r[ée]cup/i.test(f.v) ? '' : /^livraison à /i.test(w) ? w.slice(12) : 'Commune à préciser');
+}
+const genre = f => ou(f) ? 'livraison' : 'retrait';
+const pret = f => desCmds(f).every(l => /^suppl/i.test(l.m) || etat(l.c) === 'imprime');
 const fichesDessinees = {}; let tourneeDessinee = '';
 function tournee() {
   if ($('#onglets').hidden === !!fiches) montrer(vue);
   const reste = (fiches || []).filter(f => !desCmds(f).every(l => l.l) || (remises[f.g] && remises[f.g].livre === false)), faites = (fiches || []).filter(f => !reste.includes(f));
-  const image = JSON.stringify([reste, faites].map(L => L.map(f => [f, desCmds(f).map(l => [l.c, l.t, l.m, l.k, l.q])])));
+  const image = JSON.stringify([reste, faites].map(L => L.map(f => [f, desCmds(f).map(l => [l.c, l.t, l.m, etat(l.c), l.q])])));
   if (image === tourneeDessinee) return; tourneeDessinee = image;
   for (const o of [fichesDessinees, minis]) for (const k in o) delete o[k];
-  const T = $('#tournee'); T.replaceChildren(); $('#listelivres').replaceChildren();
-  reste.sort((a, b) => rang(a.u) - rang(b.u) || a.u.localeCompare(b.u));
-  let titre = null, grille = null;
-  for (const f of reste) {
-    const c = f.u ? f.u.replace(/\s*\(.*\)$/, '') : 'Retrait à Mataiea';
-    if (c !== titre) { titre = c; T.append(el('h2', 'commune', c)); grille = el('div', 'fiches'); T.append(grille); }
-    grille.append(fiche(f));
+  const trier = { livraison: (a, b) => rang(ou(a)) - rang(ou(b)) || ou(a).localeCompare(ou(b)), retrait: (a, b) => pret(b) - pret(a) || complet(a.n).localeCompare(complet(b.n)) };
+  const titre = { livraison: f => ou(f).replace(/\s*\(.*\)$/, ''), retrait: f => pret(f) ? 'Prêt à retirer' : 'Pas encore imprimé' };
+  for (const v in MOT) {
+    const T = $('#vue-' + v + ' .tournee'), D = $('#vue-' + v + ' .livres'), A = reste.filter(f => genre(f) === v).sort(trier[v]), B = faites.filter(f => genre(f) === v), L = el('div', 'fiches');
+    T.replaceChildren(); let quel = null, grille = null;
+    for (const f of A) {
+      const c = titre[v](f); if (c !== quel) { quel = c; T.append(el('h2', 'commune', c)); grille = el('div', 'fiches'); T.append(grille); }
+      grille.append(fiche(f));
+    }
+    if (!A.length) T.append(el('p', 'vide', !lu ? 'Chargement…' : v === 'livraison' ? 'Rien à livrer pour l’instant.' : 'Aucun retrait pour l’instant.'));
+    for (const f of B) L.append(fiche(f)); D.querySelector('div').replaceChildren(L);
+    D.hidden = !B.length; D.querySelector('summary').textContent = MOT[v][0].toUpperCase() + MOT[v].slice(1) + ' aujourd’hui (' + B.length + ')';
   }
-  if (!reste.length) T.append(el('p', 'vide', lu ? 'Rien à livrer pour l’instant.' : 'Chargement…'));
-  const L = el('div', 'fiches'); for (const f of faites) L.append(fiche(f)); $('#listelivres').append(L);
-  $('#livres').hidden = !faites.length; $('#livresmot').textContent = 'Livré aujourd’hui (' + faites.length + ')';
 }
 /* ---------- Le lien Google Maps du lieu ---------- */
 // Le lieu, comme Google Maps le comprend : « En face de Carrefour Arue (avant 15 h) » donne « Carrefour Arue ». Un lien ou des coordonnées écrits dans la case passent avant.
@@ -329,6 +340,7 @@ const PRES = "(?:juste )?(?:en face|face|a cote|a l'arriere|derriere|devant|pres
 const VAGUE = /^(?:\S+ )?(?:residence|maison|domicile|immeuble|batiment|parking|arret(?: de bus)?|bord de route|ecole|college|magasin|travail)$/;
 const ICI = [[/poly(?:nesie)?(?: la)? ?1(?:ere|re)/, 'Polynésie la 1ère'], [/^(?:rond ?point )?(?:unif|upf)$/, "Université de la Polynésie française"], [/^daf$/, 'Direction des affaires foncières']];
 function carte(u, v) {
+  if (/^Commune/.test(u)) u = '';
   const lien = v.match(/https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]{2,6}\/maps|maps\.google\.[a-z.]{2,6}|maps\.apple\.com)[^\s;]*/i); if (lien) return lien[0];
   const maps = q => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q), xy = v.match(/-\s?1[5-9][.,]\d{3,}\s*[,; ]\s*-\s?1[45]\d[.,]\d{3,}/); if (xy) return maps(xy[0].match(/1\d+[.,]\d+/g).map(n => '-' + n.replace(',', '.')).join(','));
   const plat = nu(v.replace(/[’`´]/g, "'")); if (plat.length !== v.length) return maps(v + ', ' + u);     // lettres inattendues : tel quel
@@ -349,12 +361,12 @@ function carte(u, v) {
 const EPINGLE = 'M12 21.5s7-6.6 7-12a7 7 0 0 0-14 0c0 5.4 7 12 7 12zM12 12a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2z';
 const TEL = 'M5 3.5h3.6l1.7 4.4-2.2 1.6a12 12 0 0 0 6.4 6.4l1.6-2.2 4.4 1.7V19a1.8 1.8 0 0 1-1.9 1.8C10.7 20.3 3.7 13.3 3.2 5.4A1.8 1.8 0 0 1 5 3.5z';
 function fiche(f) {
-  const L = desCmds(f).filter(l => !/^suppl/i.test(l.m)), k = el('article', 'fiche'), faits = L.filter(l => etat(l.c) === 'imprime').length;
+  const L = desCmds(f).filter(l => !/^suppl/i.test(l.m)), k = el('article', 'fiche'), faits = L.filter(l => etat(l.c) === 'imprime').length, u = ou(f);
   k.append(el('h3', '', complet(f.n)));
-  const lieu = el('p', 'lieu'); if (f.u) lieu.append(el('b', '', f.u)); const v = f.v.replace(/\s*https?:\/\/\S+/g, '').replace(/^\s*[;:,]\s*/, '').trim(); if (v) lieu.append((f.u ? ' : ' : '') + v); if (f.u && !f.v) lieu.append(' : lieu à demander'); if (f.u || f.v) k.append(lieu);
+  const lieu = el('p', 'lieu'); if (u) lieu.append(el('b', '', u)); const v = f.v.replace(/\s*https?:\/\/\S+/g, '').replace(/^\s*[;:,]\s*/, '').trim(); if (v) lieu.append((u ? ' : ' : '') + v); if (u && !f.v) lieu.append(' : lieu à demander'); if (u || v) k.append(lieu);
   if (faits < L.length) k.append(el('p', '', faits ? faits + ' sur ' + L.length + ' imprimés' : L.length > 1 ? 'Pas encore imprimés' : 'Pas encore imprimé'));
   const G = el('div', 'gros'), gros = (d, mot, href) => { const a = el('a', 'tel'), s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.append(svg('path', { d })); a.href = href; a.append(s, mot); G.append(a); return a; };
-  const plan = f.v ? carte(f.u, f.v) : '';
+  const plan = u && f.v ? carte(u, f.v) : '';
   if (plan) { const a = gros(EPINGLE, 'Google Maps', plan); a.classList.add('plan'); a.target = '_blank'; a.rel = 'noopener'; a.setAttribute('aria-label', 'Voir le lieu de ' + complet(f.n) + ' sur Google Maps'); }
   for (const n of numeros(f.t)) gros(TEL, n.mot, 'tel:' + n.appel);
   if (G.childNodes.length) k.append(G);
@@ -364,7 +376,7 @@ function fiche(f) {
   k.append(M);
   const cases = el('div', 'cases'), b = {}, qui = complet(f.n).split(' ')[0];
   const boite = (v, mot, f2) => { const x = el('button', 'case'), i = el('i'), s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.append(svg('path', { d: COCHE })); x.type = 'button'; x.setAttribute('role', 'checkbox'); x.setAttribute('aria-label', mot + ', ' + complet(f.n)); x.dataset.remise = v + '-' + f.g; i.append(s); x.append(i, mot); x.onclick = f2; cases.append(x); b[v] = x; };
-  boite('livre', 'Livré', () => remettre(f, 'livre', !livre(f), qui));
+  boite('livre', u ? 'Livré' : 'Récupéré', () => remettre(f, 'livre', !livre(f), qui));
   if (f.s !== 'paye' || f.p) boite('paye', 'Payé', () => remettre(f, 'paye', !regle(f), qui));
   k.append(cases); fichesDessinees[f.g] = { k, b, f, sous }; return k;
 }
@@ -374,7 +386,7 @@ function remettre(f, quoi, valeur, qui) {
   if (valeur === base && !volRemises) delete r[quoi];
   if ('livre' in r || 'paye' in r) remises[f.g] = r; else delete remises[f.g];
   garde.mettre('remises', remises); if (navigator.vibrate) navigator.vibrate(12); programmer(2200); peindre();
-  const a = argent(f), mot = quoi === 'livre' ? (valeur ? qui + ' : livré.' + (a.alerte ? ' ' + a.mot + '.' : '') : qui + ' : pas livré.') : valeur ? qui + ' : payé.' : qui + ' : pas payé.';
+  const a = argent(f), m = MOT[genre(f)], mot = quoi === 'livre' ? (valeur ? qui + ' : ' + m + '.' + (a.alerte ? ' ' + a.mot + '.' : '') : qui + ' : pas ' + m + '.') : valeur ? qui + ' : payé.' : qui + ' : pas payé.';
   annoncer(mot, ['Annuler', () => { if (volRemises) remises[f.g] = { ...r, [quoi]: !valeur, coche: new Date().toISOString() }; else if (avant) remises[f.g] = avant; else if (remises[f.g]) delete remises[f.g]; else remises[f.g] = { cmds: r.cmds, [quoi]: !valeur, coche: new Date().toISOString() }; garde.mettre('remises', remises); annonce = null; programmer(600); peindre(); }], 5000);
 }
 async function envoyerRemises() {
@@ -388,7 +400,7 @@ async function envoyerRemises() {
       else if ('paye' in r && !r.paye && f.p) { f.du = f.avant || 0; f.s = f.statutAvant || 'acompte'; f.p = false; if (!f.du) aRelire = true; }
       if (remises[g] === r) delete remises[g];
       ecrit = Date.now(); essais = 0; hors = ''; garderListe();
-      dit.push(complet(f.n).split(' ')[0] + ' : ' + [...('livre' in r ? [r.livre ? 'livré' : 'pas livré'] : []), ...('paye' in r ? [r.paye ? 'payé' : 'pas payé'] : [])].join(' et ') + ', c’est noté.');
+      dit.push(complet(f.n).split(' ')[0] + ' : ' + [...('livre' in r ? [(r.livre ? '' : 'pas ') + MOT[genre(f)]] : []), ...('paye' in r ? [r.paye ? 'payé' : 'pas payé'] : [])].join(' et ') + ', c’est noté.');
     } catch (e) {
       if (e && e.dit && !e.refuse) { if (remises[g] === r) delete remises[g]; dit.push(complet(f.n) + ' : ' + e.dit + '. Dis-le à Claude.'); continue; }   // le tableur refuse : inutile d'insister
       rate(e); if (code) programmer(Math.min(6e4, 4e3 * 2 ** essais++)); break;
@@ -398,9 +410,11 @@ async function envoyerRemises() {
   if (dit.length) annoncer(dit.join(' '), null, dit.join('').length > 70 ? 12000 : 5000);
 }
 function peindreRemises() {
-  const reste = (fiches || []).filter(f => !livre(f)), route = reste.filter(f => f.u), du = reste.reduce((n, f) => n + argent(f).du, 0);
-  $('#ong-livraison b').textContent = reste.length || '';
-  $('#resume').textContent = !lu ? '' : [plus(route.length, 'commande à livrer', 'commandes à livrer'), plus(reste.length - route.length, 'à retirer', 'à retirer')].join(', ') + (du ? '. ' + francs(du) + ' à encaisser.' : '.');
+  for (const v in MOT) {
+    const L = (fiches || []).filter(f => !livre(f) && genre(f) === v), du = L.reduce((n, f) => n + argent(f).du, 0), p = L.filter(pret).length, r = v === 'retrait';
+    $('#ong-' + v + ' b').textContent = L.length || '';
+    $('#vue-' + v + ' .resume').textContent = !lu || !L.length ? '' : plus(L.length, r ? 'commande à retirer' : 'commande à livrer', r ? 'commandes à retirer' : 'commandes à livrer') + (r && p < L.length ? ', dont ' + plus(p, 'prête', 'prêtes') : '') + '.' + (du ? ' ' + francs(du) + ' à encaisser.' : '');
+  }
   for (const g in fichesDessinees) {
     const { k, b, f, sous } = fichesDessinees[g], a = argent(f);
     if (livre(f)) k.dataset.l = 1; else delete k.dataset.l;
@@ -409,13 +423,13 @@ function peindreRemises() {
   }
 }
 function montrer(v) {
-  vue = v === 'livraison' ? v : 'imprimer'; garde.mettre('vue', vue); $('#onglets').hidden = !fiches; const vu = fiches ? vue : 'imprimer';
-  for (const x of ['imprimer', 'livraison']) { $('#vue-' + x).hidden = x !== vu; $('#ong-' + x).setAttribute('aria-selected', x === vu); }
-  $('#titre').textContent = vu === 'livraison' ? 'Livraison' : 'Porte-clés à imprimer';
+  vue = v in ONGLETS ? v : 'imprimer'; garde.mettre('vue', vue); $('#onglets').hidden = !fiches; const vu = fiches ? vue : 'imprimer';
+  for (const x in ONGLETS) { $('#vue-' + x).hidden = x !== vu; $('#ong-' + x).setAttribute('aria-selected', x === vu); }
+  $('#titre').textContent = ONGLETS[vu];
   for (const c in minis) { const d = minis[c].firstChild; if (d && d.pose) requestAnimationFrame(d.pose); }
   for (const c in cartes) { const d = cartes[c].photo.firstChild; if (d && d.pose) requestAnimationFrame(d.pose); }
 }
-for (const x of ['imprimer', 'livraison']) $('#ong-' + x).onclick = () => { montrer(x); peindre(); scrollTo(0, 0); };
+for (const x in ONGLETS) $('#ong-' + x).onclick = () => { montrer(x); peindre(); scrollTo(0, 0); };
 
 /* ---------- Une photo en grand ---------- */
 let grandes = {};
@@ -434,8 +448,8 @@ $('#grand').onclose = () => { const k = cartes[ouverte]; ouverte = ''; $('#grand
 function demanderCode(mot) {
   code = ''; garde.mettre('code', null); garde.mettre('liste', null); lignes = []; fiches = null; lu = 0; hors = ''; annonce = null; dessinee = '';
   montrerDansAdresse(); if ($('#grand').open) $('#grand').close();
-  for (const s of ['#comptes', '#maj', '#finis', '#impayes', '#rappel', '#pied', '#barre', '#onglets', '#vue-livraison']) $(s).hidden = true;
-  for (const s of ['#liste', '#listefinis', '#tournee', '#listelivres', '#resume']) $(s).replaceChildren(); $('#titre').textContent = 'Porte-clés à imprimer'; $('#entree').hidden = false; $('#codemot').textContent = mot || '';
+  for (const s of ['#comptes', '#maj', '#finis', '#impayes', '#rappel', '#pied', '#barre', '#onglets', '#vue-livraison', '#vue-retrait']) $(s).hidden = true;
+  for (const s of ['#liste', '#listefinis']) $(s).replaceChildren(); for (const e of document.querySelectorAll('.tournee,.livres>div,.resume')) e.replaceChildren(); tourneeDessinee = ''; $('#titre').textContent = ONGLETS.imprimer; $('#entree').hidden = false; $('#codemot').textContent = mot || '';
 }
 $('#entree').onsubmit = e => {
   e.preventDefault(); const c = lireCode($('#code').value);

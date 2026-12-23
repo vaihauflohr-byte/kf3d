@@ -304,6 +304,17 @@ function argent(f) {
   if (f.flou) return { mot: 'Acompte versé, reste à vérifier', du: 0, alerte: true };
   return { mot: (f.s === 'non' ? 'Rien versé : ' : 'Reste ') + francs(doit(f)), du: doit(f), alerte: true };
 }
+/* ---------- L'ordre de la route, depuis Mataiea ---------- */
+// Des lieux et quartiers connus de Tahiti (latitude, longitude) : les livraisons d'une même commune se suivent dans le sens de la route.
+const REPERES = [[/tiamao/, -17.7505, -149.5511], [/poste de punaauia/, -17.6228, -149.6128], [/restaurant linda/, -17.6195, -149.6138], [/jurion|concept grill/, -17.6045, -149.6127],
+  [/poly(?:nesie)?(?: la)? ?1(?:ere|re)|pamatai/, -17.5515, -149.5839], [/archives/, -17.5532, -149.578], [/hhst|tipaerui/, -17.5566, -149.5702], [/\bdaf\b|affaires foncieres/, -17.5415, -149.5659],
+  [/tip ?top|titioro/, -17.5427, -149.5536], [/hippodrome/, -17.5372, -149.538], [/carrefour arue|arue carrefour/, -17.5282, -149.5376], [/\bedt\b/, -17.5248, -149.5253]];
+// Le sens de la marche dans chaque commune (vers le nord, vers l'est), en partant de Mataiea par la côte ouest.
+const SENS = { papara: [.3, -1], paea: [1, -.2], punaauia: [1, 0], faaa: [.8, .6], papeete: [.3, 1], pirae: [.3, 1], arue: [.3, 1], mahina: [.2, 1], papenoo: [0, 1], tiarei: [-.3, 1], mahaena: [-.7, 1], hitiaa: [-1, .3], faaone: [-1, 0] };
+function avance(u, v) {                                                    // plus c'est grand, plus c'est loin ; un lieu inconnu passe en dernier dans sa commune
+  const c = nu(u).replace(/[^a-z]/g, ''), k = Object.keys(SENS).find(x => c.startsWith(x)), t = nu(v + ' ' + u).replace(/[’`´]/g, "'"), r = v && REPERES.find(([re]) => re.test(t));
+  return k && r ? SENS[k][0] * r[1] + SENS[k][1] * r[2] : 1e3;
+}
 const ONGLETS = { imprimer: 'Porte-clés à imprimer', livraison: 'Livraison', retrait: 'Retrait à Mataiea' };
 const MOT = { livraison: 'livré', retrait: 'récupéré' };
 // La commune où livrer ; vide = le client vient chercher sa commande. « Mataiea » avec un lieu est une livraison.
@@ -320,7 +331,7 @@ function tournee() {
   const image = JSON.stringify([reste, faites].map(L => L.map(f => [f, desCmds(f).map(l => [l.c, l.t, l.m, etat(l.c), l.q])])));
   if (image === tourneeDessinee) return; tourneeDessinee = image;
   for (const o of [fichesDessinees, minis]) for (const k in o) delete o[k];
-  const trier = { livraison: (a, b) => rang(ou(a)) - rang(ou(b)) || ou(a).localeCompare(ou(b)), retrait: (a, b) => pret(b) - pret(a) || complet(a.n).localeCompare(complet(b.n)) };
+  const trier = { livraison: (a, b) => rang(ou(a)) - rang(ou(b)) || avance(ou(a), a.v) - avance(ou(b), b.v) || ou(a).localeCompare(ou(b)), retrait: (a, b) => pret(b) - pret(a) || complet(a.n).localeCompare(complet(b.n)) };
   const titre = { livraison: f => ou(f).replace(/\s*\(.*\)$/, ''), retrait: f => pret(f) ? 'Prêt à retirer' : 'Pas encore imprimé' };
   for (const v in MOT) {
     const T = $('#vue-' + v + ' .tournee'), D = $('#vue-' + v + ' .livres'), A = reste.filter(f => genre(f) === v).sort(trier[v]), B = faites.filter(f => genre(f) === v), L = el('div', 'fiches');
@@ -485,7 +496,13 @@ addEventListener('offline', () => { hors = 'Pas de connexion.'; peindre(); });
 setInterval(() => { if (!document.hidden) { relire(); if (enAttente() && !vol && !volRemises) programmer(0); } }, 45e3);
 
 if (!IPHONE) { const m = el('link'); m.rel = 'manifest'; m.href = 'manifest.webmanifest'; document.head.append(m); }   // sur iPhone, l'icône doit garder l'adresse avec le code
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Une nouvelle version du site se met en place toute seule, dès que rien n'est en train de partir.
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker, deja = !!sw.controller; let neuve = false;
+  const recharger = () => { if (vol || volRemises || $('#grand').open || !$('#entree').hidden) setTimeout(recharger, 3e3); else location.reload(); };
+  sw.addEventListener('controllerchange', () => { if (deja && !neuve) { neuve = true; recharger(); } });
+  sw.register('sw.js').then(r => { const voir = () => { if (!document.hidden) r.update().catch(() => {}); }; document.addEventListener('visibilitychange', voir); setInterval(voir, 6e5); }).catch(() => {});
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if (code) entrer(); else demanderCode('');
 }

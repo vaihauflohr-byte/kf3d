@@ -19,5 +19,6 @@ Téléphone perdu ou prêté : « Oublier ce téléphone » en bas de la page. P
 
 - `index.html`, `style.css`, `appli.js` : la page. Rien à compiler.
 - `sw.js` : l'appli s'ouvre sans réseau. **Changer `VERSION` à chaque mise à jour.**
-- `CNAME` : l'adresse du site. Chez OVH, `kf3d` pointe (CNAME) vers `vaihauflohr-byte.github.io.`
+- Adresse : `kf3d.ka-ilei.com` quand OVH la connaît (zone DNS de ka-ilei.com : CNAME `kf3d` vers `vaihauflohr-byte.github.io.`, puis
+  un fichier `CNAME` ici avec `kf3d.ka-ilei.com`). En attendant : `vaihauflohr-byte.github.io/kf3d/`.
 - Les photos sont envoyées par le PC (`com_auto.py`), en petit, dans une feuille Google à part.

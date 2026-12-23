@@ -106,7 +106,9 @@ async function envoyerCases() {
   if (dit.length) annoncer(dit.join(' '), null, dit.join('').length > 70 ? 12000 : 5000);
 }
 const MOTS = { imprime: 'Imprimé', encours: 'En cours', '': 'En attente' };
-const nomDe = c => { const l = ligne(c); return l && (l.t || decrire(l)) || c; };
+// Le nom court d'un porte-clés : « Kenli's + verso (voir photos) x3 cuir » devient « Kenli's + verso » ; sans prénom, le sujet de l'image.
+const court = l => (l.t || (l.m.split(' — ')[1] || l.m)).replace(/\s*[(\[].*$/, '').replace(/,\s*(série|modèle)\b.*$/i, '').replace(/\s+x\s?\d+\b.*$/i, '').replace(/[\s,:;.+-]+$/, '').trim();
+const nomDe = c => { const l = ligne(c); return l && (court(l) || decrire(l)) || c; };
 
 /* ---------- Les photos : gardées dans le téléphone, une fois pour toutes ---------- */
 const boite = () => 'caches' in window ? caches.open('photos') : Promise.reject(new Error('sans cache'));
@@ -157,10 +159,17 @@ const COULEURS = { blanc: '#fff', rose: '#f77aba', 'rose clair': '#ffc2dc', roug
 const couleur = (x, sinon) => COULEURS[nu(x).replace(/\(.*\)/, '').trim()] || sinon;
 const svg = (n, a) => { const e = document.createElementNS('http://www.w3.org/2000/svg', n); for (const k in a) e.setAttribute(k, a[k]); return e; };
 function dessiner(l) {                                                     // pas de photo : le prénom, avec l'écriture et les couleurs de la commande
-  const police = ['Pacifico', 'Bangers', 'Lilita One'].find(p => nu(p) === nu(l.p)) || 'Lilita One', nom = l.t || decrire(l) || l.c;
+  const police = ['Pacifico', 'Bangers', 'Lilita One'].find(p => nu(p) === nu(l.p)) || 'Lilita One', nom = l.t ? court(l) : '';
   const fond = couleur(l.f, '#fff'), lettres = couleur(l.r, fond === '#fff' ? '#07363d' : '#fff');
   const v = svg('svg', { viewBox: '0 0 600 260', 'aria-hidden': 'true' });
-  const t = plusieurs => { const e = svg('text', { x: 300, y: 160, 'text-anchor': 'middle', 'font-family': `"${police}","Arial Black",sans-serif`, 'font-size': 100, ...plusieurs }); e.textContent = nom.length > 26 ? nom.slice(0, 25) + '…' : nom; return e; };
+  if (!nom || nom.length > 34) {                                           // une image sans photo ici : un porte-clés tout simple, jamais la description en lettres
+    const c = fond === '#fff' ? '#ffc93c' : fond; v.setAttribute('viewBox', '0 0 200 150');
+    v.append(svg('circle', { cx: 46, cy: 75, r: 17, fill: 'none', stroke: c, 'stroke-width': 11 }), svg('rect', { x: 66, y: 32, width: 100, height: 86, rx: 24, fill: c }),
+      svg('path', { d: 'M84 101l21-30 15 19 10-12 18 23z', fill: '#06282e', opacity: .55 }), svg('circle', { cx: 136, cy: 58, r: 8, fill: '#06282e', opacity: .55 }));
+    return v;
+  }
+  const L = []; for (const m of nom.split(/\s+/)) if (L.length && nom.length > 12 && (L[L.length - 1] + ' ' + m).length <= 11) L[L.length - 1] += ' ' + m; else if (L.length && nom.length <= 12) L[L.length - 1] += ' ' + m; else L.push(m);
+  const t = plus => { const g = svg('g', plus); L.forEach((m, i) => { const e = svg('text', { x: 300, y: 160 + i * 96, 'text-anchor': 'middle', 'font-family': `"${police}","Arial Black",sans-serif`, 'font-size': 100 }); e.textContent = m; g.append(e); }); return g; };
   const base = t({ fill: fond, stroke: fond, 'stroke-width': 34 }), anneau = svg('circle', { r: 17, fill: 'none', stroke: fond, 'stroke-width': 13 });
   const pose = () => {
     if (!v.isConnected) return;

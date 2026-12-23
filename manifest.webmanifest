@@ -1,0 +1,17 @@
+{
+  "name": "KF 3D, porte-clés à imprimer",
+  "short_name": "KF 3D",
+  "description": "Les porte-clés à imprimer, avec leurs images et leurs cases.",
+  "lang": "fr",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#07363d",
+  "theme_color": "#07363d",
+  "icons": [
+    { "src": "icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icone-masque-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

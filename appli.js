@@ -1,0 +1,323 @@
+'use strict';
+/* KF 3D : l'appli du téléphone. Elle lit la liste des porte-clés dans le tableur de suivi et y note « En cours » ou
+   « Imprimé ». Il n'y a aucune commande ni aucun code dans ces fichiers : la liste ne s'ouvre qu'avec le code
+   d'accès, vérifié par le script du tableur. */
+{
+const SCRIPT = 'https://script.google.com/macros/s/AKfycbwP2vGADZLBg-fCR-Qo7XAsqA8jHiOI81QFbfnb8Pb5hEoriRAWIKVIOy5AI4BRmy_8/exec';
+const $ = s => document.querySelector(s);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const nu = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const plus = (n, un, pl) => n + ' ' + (n > 1 ? pl : un);
+const heure = d => d.getHours() + ' h ' + String(d.getMinutes()).padStart(2, '0');
+const moment = t => { const d = new Date(t); return isNaN(d) ? '' : (d.toDateString() === new Date().toDateString() ? '' : d.toLocaleDateString('fr-FR', { weekday: 'long' }) + ' ') + 'à ' + heure(d); };
+const garde = {                                                            // la mémoire du téléphone (vide ou refusée : l'appli marche quand même)
+  lire: (k, sinon) => { try { const v = localStorage.getItem('kf3d.' + k); return v == null ? sinon : JSON.parse(v); } catch (e) { return sinon; } },
+  mettre: (k, v) => { try { v == null ? localStorage.removeItem('kf3d.' + k) : localStorage.setItem('kf3d.' + k, JSON.stringify(v)); } catch (e) { /* mémoire pleine ou privée */ } }
+};
+const IPHONE = 'standalone' in navigator, INSTALLEE = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+/* ---------- Le code d'accès : dans l'adresse (carré scanné) ou tapé, puis gardé dans le téléphone ---------- */
+const lireCode = t => { const m = decodeURIComponent(String(t || '')).toUpperCase().replace(/[^A-Z0-9]/g, ''); return m.length === 12 ? m.match(/.{4}/g).join('-') : ''; };
+let code = ''; try { code = lireCode(location.hash.slice(1)); } catch (e) { /* adresse abîmée */ }
+if (code) garde.mettre('code', code); else code = garde.lire('code', '');
+const montrerDansAdresse = () => history.replaceState(null, '', location.pathname + (code ? '#' + code : ''));  // sur iPhone, l'icône garde l'adresse, donc le code
+
+/* ---------- L'état ---------- */
+let lignes = code ? garde.lire('liste', { lignes: [] }).lignes : [], lu = code ? garde.lire('liste', {}).lu || 0 : 0;
+let attente = code ? garde.lire('attente', {}) : {};                       // cases pas encore dans le tableur : { CMD: { etat, avant, coche } }
+let vol = null, ecrit = 0, essais = 0, minuteur = 0, lecture = false, aRelire = false, hors = '', annonce = null, dessinee = '', ouverte = '';
+const photos = {}, cartes = {}, tout = {};
+const ligne = c => lignes.find(l => l.c === c);
+const tab = l => l && l.k !== 'refaire' ? l.k : '';                         // ce que dit le tableur
+const etat = c => attente[c] ? attente[c].etat : tab(ligne(c));
+
+async function demander(corps) {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 45e3);
+  try {
+    const r = await fetch(SCRIPT, { method: 'POST', body: JSON.stringify({ action: 'appli', cle: code, ...corps }), signal: stop.signal, credentials: 'omit' });
+    if (!r.ok) throw new Error('http ' + r.status);
+    const j = await r.json();
+    if (!j.ok) throw Object.assign(new Error(j.erreur || 'erreur'), { refuse: j.erreur === 'code refusé', dit: j.erreur || '' });
+    return j;
+  } finally { clearTimeout(t); }
+}
+
+/* ---------- Lire la liste ---------- */
+async function relire(clic) {
+  if (!code || lecture || (document.hidden && !clic)) return;
+  lecture = true; peindreMaj();
+  const debut = Date.now(), avecCode = code;
+  try {
+    const r = await demander({ demande: 'liste' });
+    if (code !== avecCode) return;
+    hors = '';
+    if (debut >= ecrit && !vol) { lignes = r.lignes; lu = debut; garde.mettre('liste', { lignes, lu }); faireLeTri(); composer(); chargerPhotos(); }
+    else if (vol) aRelire = true; else setTimeout(relire, 1200);           // une case est partie pendant la lecture : cette liste est déjà vieille
+  } catch (e) { rate(e); }
+  finally { lecture = false; peindreMaj(); }
+}
+function rate(e) {
+  if (e && e.refuse) return demanderCode('Ce code n’est pas le bon.');
+  hors = navigator.onLine === false ? 'Pas de connexion.' : 'Le tableur ne répond pas.';
+}
+function faireLeTri() {                                                    // cases inutiles : porte-clés remis, ou déjà dans cet état
+  for (const c of Object.keys(attente)) { const l = ligne(c); if (!l || tab(l) === attente[c].etat || Date.now() - Date.parse(attente[c].coche) > 3 * 864e5) delete attente[c]; }
+  garde.mettre('attente', attente);
+}
+
+/* ---------- Noter dans le tableur ---------- */
+function mettre(c, e) {
+  const l = ligne(c); if (!l) return;
+  const avant = vol && vol[c] ? vol[c].etat : tab(l);
+  if (e === avant && !(vol && vol[c])) delete attente[c]; else attente[c] = { etat: e, avant, coche: new Date().toISOString() };
+  garde.mettre('attente', attente); if (navigator.vibrate) navigator.vibrate(12);
+  programmer(2200);
+}
+const programmer = dans => { clearTimeout(minuteur); minuteur = setTimeout(envoyer, dans); };
+async function envoyer() {
+  if (vol || !code || !Object.keys(attente).length) return;
+  vol = Object.fromEntries(Object.entries(attente).slice(0, 60)); peindre();
+  const dit = [];
+  try {
+    const r = await demander({ demande: 'statuts', statuts: Object.entries(vol).map(([cmd, d]) => ({ cmd, etat: d.etat, avant: d.avant })) });
+    const fini = (cmd, e) => {
+      const l = ligne(cmd); if (l && e != null) l.k = e;
+      if (attente[cmd] === vol[cmd]) delete attente[cmd]; else if (attente[cmd]) attente[cmd].avant = tab(l);
+    };
+    for (const f of r.faits) fini(f.cmd, f.etat);
+    for (const f of r.refus) { fini(f.cmd, f.actuel); dit.push(nomDe(f.cmd) + (f.actuel != null ? ' : quelqu’un l’avait déjà changé, je garde ce que dit le tableur.' : ' : ' + f.raison + '.')); }
+    const n = r.faits.filter(f => vol[f.cmd]);
+    if (n.length === 1) dit.unshift(nomDe(n[0].cmd) + ' : noté « ' + MOTS[n[0].etat] + ' » dans le tableur.'); else if (n.length) dit.unshift(n.length + ' porte-clés notés dans le tableur.');
+    ecrit = Date.now(); essais = 0; hors = ''; garde.mettre('liste', { lignes, lu });
+  } catch (e) { rate(e); if (code) programmer(Math.min(6e4, 4e3 * 2 ** essais++)); }
+  vol = null; garde.mettre('attente', attente); composer();
+  if (dit.length) annoncer(dit.join(' '), null, dit.join('').length > 70 ? 12000 : 5000);
+  if (code && !hors && Object.keys(attente).length) programmer(600);
+  if (aRelire) { aRelire = false; setTimeout(relire, 1200); }
+}
+const MOTS = { imprime: 'Imprimé', encours: 'En cours', '': 'En attente' };
+const nomDe = c => { const l = ligne(c); return l && (l.t || decrire(l)) || c; };
+
+/* ---------- Les photos : gardées dans le téléphone, une fois pour toutes ---------- */
+const boite = () => 'caches' in window ? caches.open('photos') : Promise.reject(new Error('sans cache'));
+let charge = false;
+async function chargerPhotos() {
+  if (charge || !code) return; charge = true;
+  try {
+    const b = await boite().catch(() => null), cle = l => '/photo/' + l.c + '-' + l.v, veut = lignes.filter(l => l.v && /^[\w-]+$/.test(l.v) && (photos[l.c] || {}).v !== l.v);
+    veut.sort((x, y) => (etat(x.c) === 'imprime') - (etat(y.c) === 'imprime'));
+    const manque = [];
+    for (const l of veut) { const r = b && await b.match(cle(l)); if (r) poserPhoto(l, await r.blob()); else manque.push(l); }
+    for (let i = 0; i < manque.length; i += 6) {
+      const lot = manque.slice(i, i + 6), r = await demander({ demande: 'photos', cmds: lot.map(l => l.c) });
+      for (const l of lot) {
+        const p = r.photos[l.c]; if (!p || !p.webp) continue;
+        const o = Uint8Array.from(atob(p.webp), x => x.charCodeAt(0)), blob = new Blob([o], { type: 'image/webp' });
+        if (b) await b.put('/photo/' + l.c + '-' + p.v, new Response(blob, { headers: { 'Content-Type': 'image/webp' } })).catch(() => {});
+        poserPhoto({ c: l.c, v: p.v }, blob);
+      }
+    }
+    if (b) { const vives = new Set(lignes.filter(l => l.v).map(cle)); for (const q of await b.keys()) if (!vives.has(new URL(q.url).pathname)) b.delete(q); }
+  } catch (e) { /* les dessins restent, on réessaie à la prochaine lecture */ }
+  charge = false;
+}
+function poserPhoto(l, blob) {
+  const u = URL.createObjectURL(blob), im = new Image();
+  im.onload = () => { if (photos[l.c]) URL.revokeObjectURL(photos[l.c].u); photos[l.c] = { v: l.v, u, haut: im.naturalHeight / im.naturalWidth > .62 }; const k = cartes[l.c]; if (k) { k.photo.replaceChildren(imageDe(ligne(l.c) || l)); k.k.classList.toggle('haut', photos[l.c].haut); } };
+  im.onerror = () => URL.revokeObjectURL(u); im.src = u;
+}
+function imageDe(l) {
+  const p = photos[l.c]; if (!p) return dessiner(l);
+  const im = new Image(); im.alt = ''; im.src = p.u; return im;
+}
+
+/* ---------- Les mots et les dessins, comme dans l'appli du PC ---------- */
+const ACCORD = { blanc: 'blanches', bleu: 'bleues', gris: 'grises', rouge: 'rouges', noir: 'noires', vert: 'vertes', rose: 'roses', jaune: 'jaunes', mauve: 'mauves' };
+function decrire(l) {
+  const mesure = /^sur mesure/i.test(l.m), dit = [];
+  if (!mesure && l.f) dit.push('fond ' + l.f.toLowerCase());
+  if (!mesure && l.r) dit.push('lettres ' + (ACCORD[nu(l.r)] || l.r.toLowerCase()));
+  let d = (l.m.split(' — ')[1] || l.m).trim();
+  if (l.t && nu(d).startsWith(nu(l.t))) d = d.slice(l.t.length).replace(/^[\s,:]+/, '');
+  if (!/^(standard|pr[ée]nom simple)?$/i.test(d)) dit.push(d.length > 70 ? d.slice(0, 70).replace(/\s+\S*$/, '') + '…' : d);
+  const v = dit.join(', '); return v && v[0].toUpperCase() + v.slice(1);
+}
+const prenom = x => x && x === x.toUpperCase() ? x[0] + x.slice(1).toLowerCase() : x || '';
+const COULEURS = { blanc: '#fff', rose: '#f77aba', 'rose clair': '#ffc2dc', rouge: '#dd2028', noir: '#18191c', bleu: '#1470eb', 'bleu clair': '#7cc4f5', 'bleu ciel': '#6fc3ee', 'bleu fonce': '#123a8c', 'bleu electrique': '#1f4dff', vert: '#0c8c34', 'vert jade': '#1fa883', jaune: '#ffd426', orange: '#ff8a1f', mauve: '#9a6fd0', lilas: '#c3a2e8', magenta: '#e0218a', gris: '#969ca3', argent: '#b9bec4', bronze: '#a9713a' };
+const couleur = (x, sinon) => COULEURS[nu(x).replace(/\(.*\)/, '').trim()] || sinon;
+const svg = (n, a) => { const e = document.createElementNS('http://www.w3.org/2000/svg', n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+function dessiner(l) {                                                     // pas de photo : le prénom, avec l'écriture et les couleurs de la commande
+  const police = ['Pacifico', 'Bangers', 'Lilita One'].find(p => nu(p) === nu(l.p)) || 'Lilita One', nom = l.t || decrire(l) || l.c;
+  const fond = couleur(l.f, '#fff'), lettres = couleur(l.r, fond === '#fff' ? '#07363d' : '#fff');
+  const v = svg('svg', { viewBox: '0 0 600 260', 'aria-hidden': 'true' });
+  const t = plusieurs => { const e = svg('text', { x: 300, y: 160, 'text-anchor': 'middle', 'font-family': `"${police}","Arial Black",sans-serif`, 'font-size': 100, ...plusieurs }); e.textContent = nom.length > 26 ? nom.slice(0, 25) + '…' : nom; return e; };
+  const base = t({ fill: fond, stroke: fond, 'stroke-width': 34 }), anneau = svg('circle', { r: 17, fill: 'none', stroke: fond, 'stroke-width': 13 });
+  const pose = () => {
+    if (!v.isConnected) return;
+    const b = base.getBBox(); if (!b.width) return;
+    anneau.setAttribute('cx', b.x - 26); anneau.setAttribute('cy', b.y + b.height / 2);
+    v.setAttribute('viewBox', [b.x - 60, b.y - 10, b.width + 90, b.height + 20].join(' '));
+  };
+  v.append(anneau, base, t({ fill: lettres, stroke: 'none' })); v.pose = pose;
+  requestAnimationFrame(pose);
+  if (document.fonts && document.fonts.load) document.fonts.load(`100px "${police}"`, nom).then(pose, () => {});
+  return v;
+}
+
+/* ---------- La liste ---------- */
+let commandes = [], finies = [];
+function composer() {
+  const G = new Map(), rien = new Set();
+  for (const l of lignes) {
+    if (/^suppl/i.test(l.m)) continue;                                     // un supplément suit sa commande tout seul
+    const e = etat(l.c); if (l.s === 'non' && !e) { rien.add(prenom(l.cl)); continue; }
+    if (!G.has(l.g)) G.set(l.g, { id: l.g, client: prenom(l.cl), quand: l.w, arts: [] });
+    G.get(l.g).arts.push(l);
+  }
+  commandes = []; finies = [];
+  for (const g of G.values()) {
+    const fini = g.arts.every(l => tab(l) === 'imprime' && !attente[l.c]);  // elle quitte la liste quand tout est noté dans le tableur
+    (fini ? finies : commandes).push(g);
+  }
+  finies.reverse();
+  const vue = JSON.stringify([commandes, finies].map(L => L.map(g => [g.id, g.client, g.quand, g.arts.map(l => [l.c, l.t, l.m, l.f, l.r, l.p, l.q, !!photos[l.c]])])).concat([[...rien]]));
+  if (vue !== dessinee) { dessinee = vue; construire([...rien]); }
+  peindre();
+}
+const COCHE = 'M5 12.5l4.6 4.6L19 7.4';
+function boites(l, dans) {
+  const out = {}, nom = nomDe(l.c);
+  for (const [v, mot] of [['encours', 'En cours'], ['imprime', 'Imprimé']]) {
+    const b = el('button', 'case'), i = el('i'), s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.append(svg('path', { d: COCHE }));
+    b.type = 'button'; b.setAttribute('role', 'checkbox'); b.setAttribute('aria-label', mot + ', ' + nom); b.dataset.case = v + '-' + l.c;
+    i.append(s); b.append(i, mot); b.onclick = () => cocher([l.c], etat(l.c) === v ? '' : v); dans.append(b); out[v] = b;
+  }
+  return out;
+}
+// Une case cochée part au bout de deux secondes : le temps de l'annuler si le doigt a glissé.
+function cocher(cmds, e) {
+  const avant = cmds.map(c => [c, etat(c)]); for (const c of cmds) mettre(c, e); peindre();
+  annoncer((cmds.length > 1 ? cmds.length + ' porte-clés' : nomDe(cmds[0])) + ' : ' + MOTS[e].toLowerCase() + '.', ['Annuler', () => { for (const [c, x] of avant) mettre(c, x); annonce = null; peindre(); }], 5000);
+}
+function construire(rien) {
+  for (const o of [cartes, tout]) for (const k in o) delete o[k];
+  const poser = (L, ou) => {
+    ou.replaceChildren();
+    for (const g of L) {
+      const n = g.arts.length, s = el('section', 'cmd' + (n < 2 ? ' seul' : n > 3 ? ' longue' : '')); s.style.setProperty('--n', Math.min(n, 5));
+      const tete = el('div', 'tete'), t = el('div'); t.append(el('h2', '', g.client)); if (g.quand) t.append(el('p', '', g.quand)); tete.append(t);
+      if (n > 1) {
+        const gestes = el('div', 'gestes'); tout[g.id] = {};
+        for (const [e, mot] of [['encours', 'Tout en cours'], ['imprime', 'Tout imprimé']]) {
+          const b = el('button', '', mot); b.type = 'button';
+          b.onclick = () => { const tous = g.arts.every(l => etat(l.c) === e), C = g.arts.map(l => l.c).filter(c => tous || (etat(c) !== e && !(e === 'encours' && etat(c) === 'imprime'))); if (C.length) cocher(C, tous ? '' : e); };
+          gestes.append(b); tout[g.id][e] = { b, g };
+        }
+        tete.append(gestes);
+      }
+      const grille = el('div', 'grille');
+      for (const l of g.arts) {
+        const p = photos[l.c], k = el('article', 'carte' + ((p ? p.haut : /^sur mesure/i.test(l.m)) ? ' haut' : '')), ph = el('button', 'photo'); k.id = l.c;
+        ph.type = 'button'; ph.setAttribute('aria-label', 'Voir ' + nomDe(l.c) + ' en grand'); ph.append(imageDe(l)); ph.onclick = () => agrandir(l.c);
+        const bas = el('div', 'bas'), e = el('span', 'etat'), cases = el('div', 'cases'), d = l.t ? decrire(l) : '';
+        bas.append(el('strong', '', nomDe(l.c) + (l.q > 1 ? ' × ' + l.q : ''))); if (d) bas.append(el('span', 'detail', d));
+        const b = boites(l, cases); bas.append(e, cases); k.append(ph, bas); grille.append(k); cartes[l.c] = { k, e, photo: ph, b };
+      }
+      s.append(tete, grille); ou.append(s);
+    }
+  };
+  poser(commandes, $('#liste')); poser(finies, $('#listefinis'));
+  if (!commandes.length) $('#liste').append(el('p', 'vide', lu ? 'Rien à imprimer pour l’instant. Les prochaines commandes arriveront ici.' : 'Chargement des commandes…'));
+  $('#finis').hidden = !finies.length; $('#finismot').textContent = 'Imprimé, pas encore remis (' + finies.reduce((n, g) => n + g.arts.length, 0) + ')';
+  $('#impayes').hidden = !rien.length; $('#impayes').textContent = 'Pas dans la liste, rien n’est versé : ' + rien.join(', ') + '.';
+}
+const poserCases = (b, v) => { for (const k in b) b[k].setAttribute('aria-checked', v === k); };
+function peindre() {
+  if (!code) return;
+  const arts = commandes.flatMap(g => g.arts), n = arts.filter(l => etat(l.c) === 'imprime').length, m = arts.filter(l => etat(l.c) === 'encours').length, T = arts.length || 1;
+  $('#comptes').hidden = !lu;
+  $('#compte').textContent = !arts.length ? 'Tout est à jour' : n === arts.length ? 'Tout est imprimé' : n + ' sur ' + arts.length + (m ? ', ' + m + ' en cours' : '');
+  $('#jauge').style.width = (arts.length ? n / T * 100 : 100) + '%'; $('#jauge2').style.width = m / T * 100 + '%';
+  for (const c in cartes) {
+    const k = cartes[c], v = etat(c), l = ligne(c); if (!l) continue;
+    if (v) k.k.dataset.e = v; else delete k.k.dataset.e;
+    poserCases(k.b, v);
+    k.e.textContent = attente[c] ? 'Pas encore dans le tableur' : v ? 'Noté dans le tableur' : l.k === 'refaire' ? 'À refaire' : c;
+  }
+  for (const id in tout) for (const e in tout[id]) { const { b, g } = tout[id][e]; b.textContent = g.arts.every(l => etat(l.c) === e) ? 'Tout décocher' : e === 'encours' ? 'Tout en cours' : 'Tout imprimé'; }
+  if (ouverte && $('#grand').open) poserCases(grandes, etat(ouverte));
+  const reste = Object.keys(attente).length;
+  let mot = '', agir = null;
+  if (annonce) { mot = annonce.mot; agir = annonce.agir; }
+  else if (vol) mot = 'Je note dans le tableur…';
+  else if (reste && hors) mot = hors + ' ' + plus(reste, 'case gardée, elle partira', 'cases gardées, elles partiront') + ' dès que ça revient.';
+  $('#mot').textContent = mot; $('#barre').hidden = !mot;
+  $('#agir').hidden = !agir; if (agir) { $('#agir').textContent = agir[0]; $('#agir').onclick = agir[1]; }
+  peindreMaj();
+}
+let fermer = 0;
+function annoncer(mot, agir, duree) { annonce = { mot, agir }; clearTimeout(fermer); fermer = setTimeout(() => { annonce = null; peindre(); }, duree); peindre(); }
+function peindreMaj() {
+  $('#maj').hidden = !code; $('#actu').disabled = lecture;
+  $('#majmot').textContent = lecture && !lu ? 'Lecture du tableur…' : hors ? hors + (lu ? ' Liste ' + moment(lu).replace(/^à/, 'de') + '.' : '') : lu ? 'À jour ' + moment(lu) + '.' : '';
+}
+$('#actu').onclick = () => { essais = 0; if (Object.keys(attente).length) programmer(0); relire(true); };
+
+/* ---------- Une photo en grand ---------- */
+let grandes = {};
+function agrandir(c) {
+  const l = ligne(c); if (!l) return; ouverte = c;
+  const im = imageDe(l); $('#grandphoto').replaceChildren(im); $('#grandnom').textContent = nomDe(c) + (l.q > 1 ? ' × ' + l.q : '');
+  $('#granddetail').textContent = [prenom(l.cl), l.w, l.t ? decrire(l) : '', c].filter(Boolean).join(' · ');
+  $('#grandcases').replaceChildren(); grandes = boites(l, $('#grandcases')); poserCases(grandes, etat(c));
+  $('#grand').showModal(); if (im.pose) requestAnimationFrame(im.pose);
+}
+$('#fermer').onclick = () => $('#grand').close();
+$('#grand').onclick = e => { if (e.target === $('#grand')) $('#grand').close(); };
+$('#grand').onclose = () => { const k = cartes[ouverte]; ouverte = ''; $('#grandphoto').replaceChildren(); if (k) k.photo.focus({ preventScroll: true }); };
+
+/* ---------- Entrer, sortir ---------- */
+function demanderCode(mot) {
+  code = ''; garde.mettre('code', null); garde.mettre('liste', null); lignes = []; lu = 0; hors = ''; annonce = null; dessinee = '';
+  montrerDansAdresse(); if ($('#grand').open) $('#grand').close();
+  for (const s of ['#comptes', '#maj', '#finis', '#impayes', '#pied', '#barre']) $(s).hidden = true;
+  $('#liste').replaceChildren(); $('#listefinis').replaceChildren(); $('#entree').hidden = false; $('#codemot').textContent = mot || '';
+}
+$('#entree').onsubmit = e => {
+  e.preventDefault(); const c = lireCode($('#code').value);
+  if (!c) { $('#codemot').textContent = 'Le code a 12 lettres et chiffres.'; return; }
+  code = c; garde.mettre('code', code); attente = garde.lire('attente', {}); $('#code').value = ''; $('#code').blur(); entrer();
+};
+$('#oublier').onclick = () => {
+  if (Object.keys(attente).length && !$('#oublier').dataset.sur) { $('#oublier').dataset.sur = 1; $('#oublier').textContent = 'Des cases ne sont pas parties. Oublier quand même ?'; return; }
+  attente = {}; garde.mettre('attente', null); if ('caches' in window) caches.delete('photos').catch(() => {});
+  delete $('#oublier').dataset.sur; $('#oublier').textContent = 'Oublier ce téléphone'; demanderCode('');
+};
+let invite = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e; aider(); });
+addEventListener('appinstalled', () => { invite = null; aider(); });
+$('#installer').onclick = async () => { const i = invite; invite = null; if (i) { i.prompt(); await i.userChoice.catch(() => {}); } aider(); };
+function aider() {
+  $('#installer').hidden = !invite || INSTALLEE;
+  $('#ajout').hidden = INSTALLEE || !(invite || IPHONE);
+  $('#ajout').textContent = invite ? 'Pour l’avoir comme une appli, avec son icône :' : 'Pour l’avoir comme une appli : touche Partager, puis « Sur l’écran d’accueil ».';
+}
+function entrer() {
+  $('#entree').hidden = true; $('#pied').hidden = false; montrerDansAdresse(); aider();
+  composer(); chargerPhotos(); relire(true); if (Object.keys(attente).length) programmer(400);
+}
+
+addEventListener('hashchange', () => { const c = lireCode(location.hash.slice(1)); if (c && c !== code) { code = c; garde.mettre('code', c); garde.mettre('liste', null); lignes = []; lu = 0; dessinee = ''; entrer(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (Object.keys(attente).length) programmer(0); return; }                              // il range le téléphone : les cases partent tout de suite
+  if (Date.now() - lu > 12e3) relire(); if (Object.keys(attente).length) programmer(300);
+});
+addEventListener('online', () => { essais = 0; hors = ''; relire(true); if (Object.keys(attente).length) programmer(300); });
+addEventListener('offline', () => { hors = 'Pas de connexion.'; peindre(); });
+setInterval(() => { if (!document.hidden) { relire(); if (Object.keys(attente).length && !vol) programmer(0); } }, 45e3);
+
+if (!IPHONE) { const m = el('link'); m.rel = 'manifest'; m.href = 'manifest.webmanifest'; document.head.append(m); }   // sur iPhone, l'icône doit garder l'adresse avec le code
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+if (code) entrer(); else demanderCode('');
+}

@@ -1,6 +1,6 @@
 /* L'appli s'ouvre même sans réseau : ses fichiers sont gardés dans le téléphone (les photos des commandes sont rangées
    à part par appli.js). Changer VERSION à chaque mise à jour du site. */
-const VERSION = 'kf3d-6';
+const VERSION = 'kf3d-7';
 const FICHIERS = ['./', 'index.html', 'style.css', 'appli.js', 'manifest.webmanifest', 'icone-192.png', 'icone-180.png', 'police/lilita.woff2', 'police/bangers.woff2',
   'police/pacifico.woff2', 'police/nunito-400.woff2', 'police/nunito-700.woff2', 'police/nunito-800.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FICHIERS.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });

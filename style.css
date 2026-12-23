@@ -132,8 +132,11 @@ body::before{content:"";position:fixed;inset:0 0 auto;z-index:3;height:env(safe-
 .fiche .lieu{font-size:17px}
 .fiche .argent{display:inline-block;align-self:flex-start;margin-top:10px;padding:5px 12px;border-radius:13px;background:var(--case);font-size:17px;font-weight:800}
 .fiche .argent.du{background:var(--encre);color:var(--fait)}
-.tel{display:flex;align-items:center;justify-content:center;gap:9px;min-height:50px;margin-top:10px;padding:0 14px;border-radius:25px;background:var(--encre);color:#fff;font-size:19px;font-weight:800;text-decoration:none}
-.tel svg{width:21px;height:21px;stroke-width:2.3}
+.gros{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.tel{flex:1 1 142px;display:flex;align-items:center;justify-content:center;gap:7px;min-height:52px;padding:0 8px;border-radius:26px;background:var(--encre);color:#fff;font-size:18px;font-weight:800;white-space:nowrap;text-decoration:none}
+.tel.plan{background:var(--fait);color:var(--encre)}
+.fiche[data-l] .tel.plan{background:#fff}
+.tel svg{flex:none;width:21px;height:21px;stroke-width:2.3}
 .minis{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .mini{width:76px;font-size:13px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
 .mini button{position:relative;display:block;width:76px;height:58px;padding:0;border:0;border-radius:11px;background:var(--case)}

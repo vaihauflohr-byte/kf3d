@@ -323,13 +323,41 @@ function tournee() {
   const L = el('div', 'fiches'); for (const f of faites) L.append(fiche(f)); $('#listelivres').append(L);
   $('#livres').hidden = !faites.length; $('#livresmot').textContent = 'Livré aujourd’hui (' + faites.length + ')';
 }
+/* ---------- Le lien Google Maps du lieu ---------- */
+// Le lieu, comme Google Maps le comprend : « En face de Carrefour Arue (avant 15 h) » donne « Carrefour Arue ». Un lien ou des coordonnées écrits dans la case passent avant.
+const PRES = "(?:juste )?(?:en face|face|a cote|a l'arriere|derriere|devant|pres|a proximite|proche|au dessus|en dessous|a l'entree|au niveau|avant|apres|entre|vers)(?: (?:de l'|de la|de|du|des|d'|a l'|a la|au|aux|a|le|la|les|l'))?";
+const VAGUE = /^(?:\S+ )?(?:residence|maison|domicile|immeuble|batiment|parking|arret(?: de bus)?|bord de route|ecole|college|magasin|travail)$/;
+const ICI = [[/poly(?:nesie)?(?: la)? ?1(?:ere|re)/, 'Polynésie la 1ère'], [/^(?:rond ?point )?(?:unif|upf)$/, "Université de la Polynésie française"], [/^daf$/, 'Direction des affaires foncières']];
+function carte(u, v) {
+  const lien = v.match(/https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]{2,6}\/maps|maps\.google\.[a-z.]{2,6}|maps\.apple\.com)[^\s;]*/i); if (lien) return lien[0];
+  const maps = q => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q), xy = v.match(/-\s?1[5-9][.,]\d{3,}\s*[,; ]\s*-\s?1[45]\d[.,]\d{3,}/); if (xy) return maps(xy[0].match(/1\d+[.,]\d+/g).map(n => '-' + n.replace(',', '.')).join(','));
+  const plat = nu(v.replace(/[’`´]/g, "'")); if (plat.length !== v.length) return maps(v + ', ' + u);     // lettres inattendues : tel quel
+  let a = 0, b = v.length;                                                 // on garde v[a…b], en cherchant dans le texte sans accents
+  const coupe = re => { const m = plat.slice(a, b).match(re); if (m && m.index > 1) b = a + m.index; };
+  const saute = re => { const m = plat.slice(a, b).match(re); if (m && m.index === 0 && m[0].length < b - a - 2) a += m[0].length; };
+  coupe(/\s+[—–-]\s+|\s*[;/|·]\s*|\s*\(/);
+  const entree = () => { saute(new RegExp('^' + PRES + '\\s*')); saute(/^(?:chez|au|aux|a la|a l'|dans|ou|la|le|les)\s+|^[al]'/); };
+  entree();
+  coupe(/[\s,]+(?:de|a partir de|jusqu'a|avant|apres|vers|entre)\s+\d{1,2}\s?(?:h|:)/); coupe(/[\s,]+(?:en semaine|uniquement|livraison|appeler|rdv|bp\s?\d|tel\b|(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b)/);
+  const p = plat.slice(a, b).match(new RegExp('[\\s,]+' + PRES + '\\b')); let en = '';
+  if (p && VAGUE.test(plat.slice(a, a + p.index)) && b - a - p.index - p[0].length > 2) { en = v.slice(a, a + p.index).replace(/\S*(?:r[ée]sidence|maison|domicile|immeuble|b[âa]timent|parking|arr[êe]t|bus|bord|route|[ée]cole|coll[èe]ge|magasin|travail)\S*/gi, '').trim(); a += p.index; saute(/^[\s,]+/); entree(); } else if (p && p.index > 1) b = a + p.index; coupe(/[\s,]+cote (?:mer|montagne|route|terre)/); coupe(/[\s,]+(?:\d+ ?(?:er|e|eme|ieme) etage|portail|maison)/);
+  let t = v.slice(a, b).replace(/[\s,.:]+$/, ''); for (const [re, mot] of ICI) if (re.test(nu(t))) t = mot;
+  const ville = u.replace(/\s*\(.*$/, ''), quartier = (u.match(/\(([^)]+)\)/) || [])[1];
+  if (t.length < 3 || /^(?:a livrer|livraison|appeler|si |pk ?\d|bp ?\d|\d+ \S+$)/.test(nu(t))) return '';                       // un PK : les bornes de la route valent mieux qu'un faux point
+  return maps([t, en && en.split(' ').length < 2 && /^[A-ZÀ-Ý]/.test(en) && en, quartier && !nu(t).includes(nu(quartier)) && quartier, !nu(t).includes(nu(ville)) && ville, rang(u) < 60 ? 'Tahiti' : 'Polynésie française'].filter(Boolean).join(', '));
+}
+const EPINGLE = 'M12 21.5s7-6.6 7-12a7 7 0 0 0-14 0c0 5.4 7 12 7 12zM12 12a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2z';
 const TEL = 'M5 3.5h3.6l1.7 4.4-2.2 1.6a12 12 0 0 0 6.4 6.4l1.6-2.2 4.4 1.7V19a1.8 1.8 0 0 1-1.9 1.8C10.7 20.3 3.7 13.3 3.2 5.4A1.8 1.8 0 0 1 5 3.5z';
 function fiche(f) {
   const L = desCmds(f).filter(l => !/^suppl/i.test(l.m)), k = el('article', 'fiche'), faits = L.filter(l => etat(l.c) === 'imprime').length;
   k.append(el('h3', '', complet(f.n)));
-  const lieu = el('p', 'lieu'); if (f.u) lieu.append(el('b', '', f.u)); if (f.v) lieu.append((f.u ? ' : ' : '') + f.v); if (f.u && !f.v) lieu.append(' : lieu à demander'); if (f.u || f.v) k.append(lieu);
+  const lieu = el('p', 'lieu'); if (f.u) lieu.append(el('b', '', f.u)); const v = f.v.replace(/\s*https?:\/\/\S+/g, '').replace(/^\s*[;:,]\s*/, '').trim(); if (v) lieu.append((f.u ? ' : ' : '') + v); if (f.u && !f.v) lieu.append(' : lieu à demander'); if (f.u || f.v) k.append(lieu);
   if (faits < L.length) k.append(el('p', '', faits ? faits + ' sur ' + L.length + ' imprimés' : L.length > 1 ? 'Pas encore imprimés' : 'Pas encore imprimé'));
-  for (const n of numeros(f.t)) { const a = el('a', 'tel'), s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.append(svg('path', { d: TEL })); a.href = 'tel:' + n.appel; a.append(s, n.mot); k.append(a); }
+  const G = el('div', 'gros'), gros = (d, mot, href) => { const a = el('a', 'tel'), s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.append(svg('path', { d })); a.href = href; a.append(s, mot); G.append(a); return a; };
+  const plan = f.v ? carte(f.u, f.v) : '';
+  if (plan) { const a = gros(EPINGLE, 'Google Maps', plan); a.classList.add('plan'); a.target = '_blank'; a.rel = 'noopener'; a.setAttribute('aria-label', 'Voir le lieu de ' + complet(f.n) + ' sur Google Maps'); }
+  for (const n of numeros(f.t)) gros(TEL, n.mot, 'tel:' + n.appel);
+  if (G.childNodes.length) k.append(G);
   const sous = el('p', 'argent'); k.append(sous);
   const M = el('div', 'minis');
   for (const l of L) { const m = el('div', 'mini' + (etat(l.c) === 'imprime' ? '' : ' pas')), b = el('button'); b.type = 'button'; b.setAttribute('aria-label', 'Voir ' + nomDe(l.c) + ' en grand'); b.append(imageDe(l)); b.onclick = () => agrandir(l.c); minis[l.c] = b; m.append(b, el('span', '', nomDe(l.c).slice(0, 34) + (l.q > 1 ? ' × ' + l.q : ''))); M.append(m); }

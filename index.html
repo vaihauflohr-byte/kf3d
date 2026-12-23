@@ -30,7 +30,7 @@
 <main class="large">
   <form id="entree" hidden>
     <h2>Entre le code</h2>
-    <p>Sur le PC, dans l'appli « Porte-clés imprimés », clique sur « Afficher le code à scanner ». Vise le carré avec l'appareil photo, ou recopie le code ici.</p>
+    <p>Sur le PC, dans l'appli « Porte-clés imprimés », clique sur « Afficher le code à scanner ». Vise le carré avec l'appareil photo, ou recopie le code ici.</p>
     <label for="code">Code</label>
     <input id="code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="20" placeholder="ABCD-2345-WXYZ" required>
     <p id="codemot" role="alert"></p>
@@ -39,6 +39,7 @@
   <div id="liste"></div>
   <details id="finis" hidden><summary id="finismot"></summary><div id="listefinis"></div></details>
   <p class="note" id="impayes" hidden></p>
+  <p class="note" id="rappel" hidden>Quand tous les porte-clés d'une commande sont cochés « Imprimé », le client reçoit son message « ta commande est prête ». Il part à 8 h 37, 11 h 37, 14 h 37 ou 17 h 37.</p>
   <div id="pied" hidden>
     <p id="ajout" hidden></p><button id="installer" type="button" hidden>Installer l'appli</button>
     <button id="oublier" type="button">Oublier ce téléphone</button>

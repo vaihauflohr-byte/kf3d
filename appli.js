@@ -280,7 +280,7 @@ $('#grand').onclose = () => { const k = cartes[ouverte]; ouverte = ''; $('#grand
 function demanderCode(mot) {
   code = ''; garde.mettre('code', null); garde.mettre('liste', null); lignes = []; lu = 0; hors = ''; annonce = null; dessinee = '';
   montrerDansAdresse(); if ($('#grand').open) $('#grand').close();
-  for (const s of ['#comptes', '#maj', '#finis', '#impayes', '#pied', '#barre']) $(s).hidden = true;
+  for (const s of ['#comptes', '#maj', '#finis', '#impayes', '#rappel', '#pied', '#barre']) $(s).hidden = true;
   $('#liste').replaceChildren(); $('#listefinis').replaceChildren(); $('#entree').hidden = false; $('#codemot').textContent = mot || '';
 }
 $('#entree').onsubmit = e => {
@@ -303,7 +303,7 @@ function aider() {
   $('#ajout').textContent = invite ? 'Pour l’avoir comme une appli, avec son icône :' : 'Pour l’avoir comme une appli : touche Partager, puis « Sur l’écran d’accueil ».';
 }
 function entrer() {
-  $('#entree').hidden = true; $('#pied').hidden = false; montrerDansAdresse(); aider();
+  $('#entree').hidden = true; $('#pied').hidden = $('#rappel').hidden = false; montrerDansAdresse(); aider();
   composer(); chargerPhotos(); relire(true); if (Object.keys(attente).length) programmer(400);
 }
 

@@ -132,6 +132,14 @@ body::before{content:"";position:fixed;inset:0 0 auto;z-index:3;height:env(safe-
 .fiche .lieu{font-size:17px}
 .fiche .argent{display:inline-block;align-self:flex-start;margin-top:10px;padding:5px 12px;border-radius:13px;background:var(--case);font-size:17px;font-weight:800}
 .fiche .argent.du{background:var(--encre);color:var(--fait)}
+.dits{margin-top:10px;padding:9px 12px 10px;border-radius:13px;background:var(--case)}
+.dits span{display:block;font-size:13px;font-weight:800;line-height:1.2;opacity:.8}
+.fiche .dits p{margin-top:4px;white-space:pre-line}
+.dits:not(.tout) p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.dits:not(.tout) p:last-of-type{-webkit-line-clamp:5}
+.dits:not(.tout) p.avant{display:none}
+.dits a{color:inherit;font-weight:800;text-underline-offset:3px}
+.dits button{min-height:44px;margin:0 0 -10px;padding:0;border:0;background:none;font-weight:800;text-decoration:underline;text-underline-offset:3px}
 .gros{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .tel{flex:1 1 142px;display:flex;align-items:center;justify-content:center;gap:7px;min-height:52px;padding:0 8px;border-radius:26px;background:var(--encre);color:#fff;font-size:18px;font-weight:800;white-space:nowrap;text-decoration:none}
 .tel.plan{background:var(--fait);color:var(--encre)}

@@ -371,11 +371,31 @@ function carte(u, v) {
 }
 const EPINGLE = 'M12 21.5s7-6.6 7-12a7 7 0 0 0-14 0c0 5.4 7 12 7 12zM12 12a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2z';
 const TEL = 'M5 3.5h3.6l1.7 4.4-2.2 1.6a12 12 0 0 0 6.4 6.4l1.6-2.2 4.4 1.7V19a1.8 1.8 0 0 1-1.9 1.8C10.7 20.3 3.7 13.3 3.2 5.4A1.8 1.8 0 0 1 5 3.5z';
+/* ---------- Ce que le client a écrit dans Messenger ---------- */
+const LIENS = /(https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]{2,6}\/maps|maps\.google\.[a-z.]{2,6}|maps\.apple\.com)\S*)|(https?:\/\/\S+)|((?:\+?689[ .-]?)?(?:8[79]|4\d)(?:[ .-]?\d{2}){3}(?!\d))/gi;
+const quandDit = t => { const d = new Date(t), j = new Date(); j.setHours(0, 0, 0, 0); return (d >= j ? '' : d >= j - 864e5 ? 'hier, ' : d.toLocaleDateString('fr-FR', { weekday: 'long' }) + ', ') + heure(d); };
+const depliees = new Set();
+function messagesDe(M, id) {                                               // les deux derniers se voient, le reste se déplie
+  const k = el('div', 'dits'), long = M.length > 2 || M.some(m => m[1].length > 115 || m[1].split('\n').length > 3); k.append(el('span', '', 'Dans Messenger'));
+  M.forEach(([t, x], i) => {
+    const p = el('p', i < M.length - 2 ? 'avant' : ''); p.append(el('b', '', quandDit(t)), ' '); let ici = 0;
+    for (const m of x.matchAll(LIENS)) {
+      if (m[3] && /\d/.test(x[m.index - 1] || '')) continue;
+      p.append(x.slice(ici, m.index)); ici = m.index + m[0].length; if (m[2]) { p.append('[lien]'); continue; }
+      const a = el('a', '', m[1] ? 'sa position' : m[0]); if (m[1]) { a.href = m[1]; a.target = '_blank'; a.rel = 'noopener'; } else a.href = 'tel:' + numeros(m[0])[0].appel; p.append(a);
+    }
+    p.append(x.slice(ici)); k.append(p);
+  });
+  if (!long) return k;
+  const b = el('button'), voir = () => { k.classList.toggle('tout', depliees.has(id)); b.textContent = depliees.has(id) ? 'Réduire' : 'Tout lire'; b.setAttribute('aria-expanded', depliees.has(id)); };
+  b.type = 'button'; b.onclick = () => { depliees.has(id) ? depliees.delete(id) : depliees.add(id); voir(); }; voir(); k.append(b); return k;
+}
 function fiche(f) {
   const L = desCmds(f).filter(l => !/^suppl/i.test(l.m)), k = el('article', 'fiche'), faits = L.filter(l => etat(l.c) === 'imprime').length, u = ou(f);
   k.append(el('h3', '', complet(f.n)));
   const lieu = el('p', 'lieu'); if (u) lieu.append(el('b', '', u)); const v = f.v.replace(/\s*https?:\/\/\S+/g, '').replace(/^\s*[;:,]\s*/, '').trim(); if (v) lieu.append((u ? ' : ' : '') + v); if (u && !f.v) lieu.append(' : lieu à demander'); if (u || v) k.append(lieu);
   if (faits < L.length) k.append(el('p', '', faits ? faits + ' sur ' + L.length + ' imprimés' : L.length > 1 ? 'Pas encore imprimés' : 'Pas encore imprimé'));
+  if (f.msg && f.msg.length) k.append(messagesDe(f.msg, f.g));
   const G = el('div', 'gros'), gros = (d, mot, href) => { const a = el('a', 'tel'), s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.append(svg('path', { d })); a.href = href; a.append(s, mot); G.append(a); return a; };
   const plan = u && f.v ? carte(u, f.v) : '';
   if (plan) { const a = gros(EPINGLE, 'Google Maps', plan); a.classList.add('plan'); a.target = '_blank'; a.rel = 'noopener'; a.setAttribute('aria-label', 'Voir le lieu de ' + complet(f.n) + ' sur Google Maps'); }

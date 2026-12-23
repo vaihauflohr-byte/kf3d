@@ -88,10 +88,10 @@ header h1{font-size:clamp(29px,7.6vw,46px)}
 }
 
 #finis{margin-top:36px;padding-top:8px;border-top:2px solid var(--trait)}
-#finis summary{min-height:48px;display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px;cursor:pointer;list-style:none}
-#finis summary::-webkit-details-marker{display:none}
-#finis summary::before{content:"";width:9px;height:9px;margin-inline:4px 2px;border:solid currentColor;border-width:0 3px 3px 0;transform:rotate(-45deg);transition:transform .15s}
-#finis[open] summary::before{transform:rotate(45deg)}
+#finis summary,#livres summary{min-height:48px;display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px;cursor:pointer;list-style:none}
+#finis summary::-webkit-details-marker,#livres summary::-webkit-details-marker{display:none}
+#finis summary::before,#livres summary::before{content:"";width:9px;height:9px;margin-inline:4px 2px;border:solid currentColor;border-width:0 3px 3px 0;transform:rotate(-45deg);transition:transform .15s}
+#finis[open] summary::before,#livres[open] summary::before{transform:rotate(45deg)}
 #listefinis{padding-top:14px}
 .note{margin-top:28px;color:var(--doux)}
 #pied{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;margin-top:34px;padding-top:18px;border-top:2px solid var(--trait);color:var(--doux)}
@@ -114,3 +114,33 @@ dialog::backdrop{background:#07363de6}
 #grandcases .case{min-height:56px;padding-inline:14px;font-size:17px;box-shadow:inset 0 0 0 2px var(--trait)}
 #fermer{width:100%;min-height:50px;margin-top:12px;border:2px solid var(--trait);border-radius:25px;background:none;font-weight:800}
 @media(max-width:560px){dialog{margin:auto 0 0;border-radius:22px 22px 0 0}}
+
+#onglets{position:sticky;top:0;z-index:2;background:var(--bande);color:#fff}
+#onglets .large{display:flex;gap:6px}
+#onglets button{flex:1 1 0;min-height:50px;padding:0 10px;border:0;border-radius:14px 14px 0 0;background:#ffffff1f;color:#fff;font-size:17px;font-weight:800}
+#onglets button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+#onglets b{display:inline-block;min-width:24px;margin-left:4px;padding:1px 7px;border-radius:12px;background:var(--fait);color:var(--encre);font-size:14px}
+#onglets b:empty{display:none}
+#resume{font-size:17px;font-weight:700}
+.commune{margin:26px 0 12px;font-size:25px}
+.fiches{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr))}
+.fiche{display:flex;flex-direction:column;padding:14px;border-radius:18px;background:var(--tuile);transition:background .15s}
+.fiche[data-l]{background:var(--fait);color:var(--encre)}
+.fiche h3{margin:0;font-size:20px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+.fiche p{margin-top:5px;overflow-wrap:anywhere}
+.fiche .lieu{font-size:17px}
+.fiche .argent{display:inline-block;align-self:flex-start;margin-top:10px;padding:5px 12px;border-radius:13px;background:var(--case);font-size:17px;font-weight:800}
+.fiche .argent.du{background:var(--encre);color:var(--fait)}
+.tel{display:flex;align-items:center;justify-content:center;gap:9px;min-height:50px;margin-top:10px;padding:0 14px;border-radius:25px;background:var(--encre);color:#fff;font-size:19px;font-weight:800;text-decoration:none}
+.tel svg{width:21px;height:21px;stroke-width:2.3}
+.minis{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.mini{width:76px;font-size:13px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+.mini button{position:relative;display:block;width:76px;height:58px;padding:0;border:0;border-radius:11px;background:var(--case)}
+.mini button>*{position:absolute;inset:5px;width:calc(100% - 10px);height:calc(100% - 10px);object-fit:contain}
+.mini span{display:block;margin-top:3px}
+.mini.pas{opacity:.55}
+.fiche .cases{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-top:auto;padding-top:14px}
+.fiche .case{min-height:54px;font-size:17px;white-space:normal;line-height:1.15}
+.fiche[data-l] .case[aria-checked=false]{background:#ffffffa6}
+#livres{margin-top:34px;padding-top:8px;border-top:2px solid var(--trait)}
+#listelivres{padding-top:14px}

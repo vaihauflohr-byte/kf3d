@@ -21,11 +21,15 @@
 <body>
 <header>
   <div class="large">
-    <h1>Porte-clés à imprimer</h1>
+    <h1 id="titre">Porte-clés à imprimer</h1>
     <div class="compte" id="comptes" hidden><b id="compte">…</b><div class="jauge"><i id="jauge"></i><i id="jauge2"></i></div></div>
     <div class="ligne" id="maj" hidden><p id="majmot" role="status"></p><button id="actu" type="button">Actualiser</button></div>
   </div>
 </header>
+<nav id="onglets" role="tablist" aria-label="Rubriques" hidden><div class="large">
+  <button type="button" role="tab" id="ong-imprimer" aria-controls="vue-imprimer">À imprimer <b></b></button>
+  <button type="button" role="tab" id="ong-livraison" aria-controls="vue-livraison">Livraison <b></b></button>
+</div></nav>
 
 <main class="large">
   <form id="entree" hidden>
@@ -36,10 +40,17 @@
     <p id="codemot" role="alert"></p>
     <button type="submit">Ouvrir la liste</button>
   </form>
+  <div id="vue-imprimer" role="tabpanel" aria-labelledby="ong-imprimer">
   <div id="liste"></div>
   <details id="finis" hidden><summary id="finismot"></summary><div id="listefinis"></div></details>
   <p class="note" id="impayes" hidden></p>
   <p class="note" id="rappel" hidden>Quand tous les porte-clés d'une commande sont cochés « Imprimé », le client reçoit son message « ta commande est prête ». Il part à 8 h 37, 11 h 37, 14 h 37 ou 17 h 37.</p>
+  </div>
+  <div id="vue-livraison" role="tabpanel" aria-labelledby="ong-livraison" hidden>
+    <p id="resume"></p>
+    <div id="tournee"></div>
+    <details id="livres" hidden><summary id="livresmot"></summary><div id="listelivres"></div></details>
+  </div>
   <div id="pied" hidden>
     <p id="ajout" hidden></p><button id="installer" type="button" hidden>Installer l'appli</button>
     <button id="oublier" type="button">Oublier ce téléphone</button>

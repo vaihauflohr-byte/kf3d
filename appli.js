@@ -1,6 +1,6 @@
 'use strict';
-/* KF 3D : l'appli du téléphone. Elle lit la liste des porte-clés dans le tableur de suivi et y note « En cours » ou
-   « Imprimé ». Il n'y a aucune commande ni aucun code dans ces fichiers : la liste ne s'ouvre qu'avec le code
+/* KF 3D : l'appli du téléphone. Elle lit la liste des porte-clés dans le tableur de suivi et y note « En cours »,
+   « Imprimé », « Livré » ou « Payé ». Il n'y a aucune commande ni aucun code dans ces fichiers : la liste ne s'ouvre qu'avec le code
    d'accès, vérifié par le script du tableur. */
 {
 const SCRIPT = 'https://script.google.com/macros/s/AKfycbwP2vGADZLBg-fCR-Qo7XAsqA8jHiOI81QFbfnb8Pb5hEoriRAWIKVIOy5AI4BRmy_8/exec';
@@ -23,13 +23,17 @@ if (code) garde.mettre('code', code); else code = garde.lire('code', '');
 const montrerDansAdresse = () => history.replaceState(null, '', location.pathname + (code ? '#' + code : ''));  // sur iPhone, l'icône garde l'adresse, donc le code
 
 /* ---------- L'état ---------- */
-let lignes = code ? garde.lire('liste', { lignes: [] }).lignes : [], lu = code ? garde.lire('liste', {}).lu || 0 : 0;
+let lignes = code ? garde.lire('liste', { lignes: [] }).lignes : [], fiches = code ? garde.lire('liste', {}).fiches || null : null, lu = code ? garde.lire('liste', {}).lu || 0 : 0;
 let attente = code ? garde.lire('attente', {}) : {};                       // cases pas encore dans le tableur : { CMD: { etat, avant, coche } }
+let remises = code ? garde.lire('remises', {}) : {};                       // « Livré » et « Payé » pas encore dans le tableur : { commande: { cmds, livre, paye, coche } }
+let volRemises = false, vue = garde.lire('vue', 'imprimer');
 let vol = null, ecrit = 0, essais = 0, minuteur = 0, lecture = false, aRelire = false, hors = '', annonce = null, dessinee = '', ouverte = '';
-const photos = {}, cartes = {}, tout = {};
+const photos = {}, cartes = {}, tout = {}, minis = {};
 const ligne = c => lignes.find(l => l.c === c);
 const tab = l => l && l.k !== 'refaire' ? l.k : '';                         // ce que dit le tableur
 const etat = c => attente[c] ? attente[c].etat : tab(ligne(c));
+const enAttente = () => Object.keys(attente).length + Object.keys(remises).length;
+const garderListe = () => garde.mettre('liste', { lignes, fiches, lu });
 
 async function demander(corps) {
   const stop = new AbortController(), t = setTimeout(() => stop.abort(), 45e3);
@@ -51,8 +55,8 @@ async function relire(clic) {
     const r = await demander({ demande: 'liste' });
     if (code !== avecCode) return;
     hors = '';
-    if (debut >= ecrit && !vol) { lignes = r.lignes; lu = debut; garde.mettre('liste', { lignes, lu }); faireLeTri(); composer(); chargerPhotos(); }
-    else if (vol) aRelire = true; else setTimeout(relire, 1200);           // une case est partie pendant la lecture : cette liste est déjà vieille
+    if (debut >= ecrit && !vol && !volRemises) { lignes = r.lignes; fiches = r.fiches || null; lu = debut; garderListe(); faireLeTri(); composer(); chargerPhotos(); }
+    else if (vol || volRemises) aRelire = true; else setTimeout(relire, 1200);           // une case est partie pendant la lecture : cette liste est déjà vieille
   } catch (e) { rate(e); }
   finally { lecture = false; peindreMaj(); }
 }
@@ -63,6 +67,8 @@ function rate(e) {
 function faireLeTri() {                                                    // cases inutiles : porte-clés remis, ou déjà dans cet état
   for (const c of Object.keys(attente)) { const l = ligne(c); if (!l || tab(l) === attente[c].etat || Date.now() - Date.parse(attente[c].coche) > 3 * 864e5) delete attente[c]; }
   garde.mettre('attente', attente);
+  for (const g of Object.keys(remises)) if (fiches && !fiches.some(f => f.g === g) || Date.now() - Date.parse(remises[g].coche) > 3 * 864e5) delete remises[g];
+  garde.mettre('remises', remises);
 }
 
 /* ---------- Noter dans le tableur ---------- */
@@ -75,7 +81,13 @@ function mettre(c, e) {
 }
 const programmer = dans => { clearTimeout(minuteur); minuteur = setTimeout(envoyer, dans); };
 async function envoyer() {
-  if (vol || !code || !Object.keys(attente).length) return;
+  if (vol || volRemises || !code || !enAttente()) return;
+  if (Object.keys(attente).length) await envoyerCases();
+  if (code && !hors && Object.keys(remises).length) await envoyerRemises();
+  if (code && !hors && enAttente()) programmer(600);
+  if (aRelire) { aRelire = false; setTimeout(relire, 1200); }
+}
+async function envoyerCases() {
   vol = Object.fromEntries(Object.entries(attente).slice(0, 60)); peindre();
   const dit = [];
   try {
@@ -88,12 +100,10 @@ async function envoyer() {
     for (const f of r.refus) { fini(f.cmd, f.actuel); dit.push(nomDe(f.cmd) + (f.actuel != null ? ' : quelqu’un l’avait déjà changé, je garde ce que dit le tableur.' : ' : ' + f.raison + '.')); }
     const n = r.faits.filter(f => vol[f.cmd]);
     if (n.length === 1) dit.unshift(nomDe(n[0].cmd) + ' : noté « ' + MOTS[n[0].etat] + ' » dans le tableur.'); else if (n.length) dit.unshift(n.length + ' porte-clés notés dans le tableur.');
-    ecrit = Date.now(); essais = 0; hors = ''; garde.mettre('liste', { lignes, lu });
+    ecrit = Date.now(); essais = 0; hors = ''; garderListe();
   } catch (e) { rate(e); if (code) programmer(Math.min(6e4, 4e3 * 2 ** essais++)); }
   vol = null; garde.mettre('attente', attente); composer();
   if (dit.length) annoncer(dit.join(' '), null, dit.join('').length > 70 ? 12000 : 5000);
-  if (code && !hors && Object.keys(attente).length) programmer(600);
-  if (aRelire) { aRelire = false; setTimeout(relire, 1200); }
 }
 const MOTS = { imprime: 'Imprimé', encours: 'En cours', '': 'En attente' };
 const nomDe = c => { const l = ligne(c); return l && (l.t || decrire(l)) || c; };
@@ -123,7 +133,7 @@ async function chargerPhotos() {
 }
 function poserPhoto(l, blob) {
   const u = URL.createObjectURL(blob), im = new Image();
-  im.onload = () => { if (photos[l.c]) URL.revokeObjectURL(photos[l.c].u); photos[l.c] = { v: l.v, u, haut: im.naturalHeight / im.naturalWidth > .62 }; const k = cartes[l.c]; if (k) { k.photo.replaceChildren(imageDe(ligne(l.c) || l)); k.k.classList.toggle('haut', photos[l.c].haut); } };
+  im.onload = () => { if (photos[l.c]) URL.revokeObjectURL(photos[l.c].u); photos[l.c] = { v: l.v, u, haut: im.naturalHeight / im.naturalWidth > .62 }; const k = cartes[l.c]; if (k) { k.photo.replaceChildren(imageDe(ligne(l.c) || l)); k.k.classList.toggle('haut', photos[l.c].haut); } if (minis[l.c]) minis[l.c].replaceChildren(imageDe(ligne(l.c) || l)); };
   im.onerror = () => URL.revokeObjectURL(u); im.src = u;
 }
 function imageDe(l) {
@@ -169,7 +179,7 @@ let commandes = [], finies = [];
 function composer() {
   const G = new Map(), rien = new Set();
   for (const l of lignes) {
-    if (/^suppl/i.test(l.m)) continue;                                     // un supplément suit sa commande tout seul
+    if (l.l || /^suppl/i.test(l.m)) continue;                              // déjà remis ; un supplément suit sa commande tout seul
     const e = etat(l.c); if (l.s === 'non' && !e) { rien.add(prenom(l.cl)); continue; }
     if (!G.has(l.g)) G.set(l.g, { id: l.g, client: prenom(l.cl), quand: l.w, arts: [] });
     G.get(l.g).arts.push(l);
@@ -180,9 +190,9 @@ function composer() {
     (fini ? finies : commandes).push(g);
   }
   finies.reverse();
-  const vue = JSON.stringify([commandes, finies].map(L => L.map(g => [g.id, g.client, g.quand, g.arts.map(l => [l.c, l.t, l.m, l.f, l.r, l.p, l.q, !!photos[l.c]])])).concat([[...rien]]));
-  if (vue !== dessinee) { dessinee = vue; construire([...rien]); }
-  peindre();
+  const image = JSON.stringify([commandes, finies].map(L => L.map(g => [g.id, g.client, g.quand, g.arts.map(l => [l.c, l.t, l.m, l.f, l.r, l.p, l.q, !!photos[l.c]])])).concat([[...rien]]));
+  if (image !== dessinee) { dessinee = image; construire([...rien]); }
+  tournee(); peindre();
 }
 const COCHE = 'M5 12.5l4.6 4.6L19 7.4';
 function boites(l, dans) {
@@ -235,7 +245,8 @@ const poserCases = (b, v) => { for (const k in b) b[k].setAttribute('aria-checke
 function peindre() {
   if (!code) return;
   const arts = commandes.flatMap(g => g.arts), n = arts.filter(l => etat(l.c) === 'imprime').length, m = arts.filter(l => etat(l.c) === 'encours').length, T = arts.length || 1;
-  $('#comptes').hidden = !lu;
+  $('#comptes').hidden = !lu || (vue !== 'imprimer' && !!fiches);
+  $('#ong-imprimer b').textContent = arts.length - n || ''; peindreRemises();
   $('#compte').textContent = !arts.length ? 'Tout est à jour' : n === arts.length ? 'Tout est imprimé' : n + ' sur ' + arts.length + (m ? ', ' + m + ' en cours' : '');
   $('#jauge').style.width = (arts.length ? n / T * 100 : 100) + '%'; $('#jauge2').style.width = m / T * 100 + '%';
   for (const c in cartes) {
@@ -246,10 +257,10 @@ function peindre() {
   }
   for (const id in tout) for (const e in tout[id]) { const { b, g } = tout[id][e]; b.textContent = g.arts.every(l => etat(l.c) === e) ? 'Tout décocher' : e === 'encours' ? 'Tout en cours' : 'Tout imprimé'; }
   if (ouverte && $('#grand').open) poserCases(grandes, etat(ouverte));
-  const reste = Object.keys(attente).length;
+  const reste = enAttente();
   let mot = '', agir = null;
   if (annonce) { mot = annonce.mot; agir = annonce.agir; }
-  else if (vol) mot = 'Je note dans le tableur…';
+  else if (vol || volRemises) mot = 'Je note dans le tableur…';
   else if (reste && hors) mot = hors + ' ' + plus(reste, 'case gardée, elle partira', 'cases gardées, elles partiront') + ' dès que ça revient.';
   $('#mot').textContent = mot; $('#barre').hidden = !mot;
   $('#agir').hidden = !agir; if (agir) { $('#agir').textContent = agir[0]; $('#agir').onclick = agir[1]; }
@@ -261,7 +272,113 @@ function peindreMaj() {
   $('#maj').hidden = !code; $('#actu').disabled = lecture;
   $('#majmot').textContent = lecture && !lu ? 'Lecture du tableur…' : hors ? hors + (lu ? ' Liste ' + moment(lu).replace(/^à/, 'de') + '.' : '') : lu ? 'À jour ' + moment(lu) + '.' : '';
 }
-$('#actu').onclick = () => { essais = 0; if (Object.keys(attente).length) programmer(0); relire(true); };
+$('#actu').onclick = () => { essais = 0; if (enAttente()) programmer(0); relire(true); };
+
+/* ---------- La livraison : une fiche par commande, dans l'ordre de la route ---------- */
+const ROUTE = ['papara', 'paea', 'punaauia', 'faaa', 'papeete', 'pirae', 'arue', 'mahina', 'papenoo', 'tiarei', 'mahaena', 'hitiaa', 'faaone', 'taravao', 'afaahiti', 'pueu', 'tautira', 'vairao', 'toahotu', 'teahupoo', 'papeari', 'mataiea'];
+const rang = u => { const x = nu(u).replace(/[^a-z]/g, ''), i = ROUTE.findIndex(r => x.startsWith(r)); return !u ? 99 : i < 0 ? 60 : i; };
+const francs = n => String(n).replace(/\B(?=(\d{3})+$)/g, '\u202f') + ' F';
+const desCmds = f => lignes.filter(l => l.g === f.g);
+const livre = f => { const r = remises[f.g]; return r && 'livre' in r ? r.livre : desCmds(f).every(l => l.l); };
+const regle = f => { const r = remises[f.g]; return r && 'paye' in r ? r.paye : f.s === 'paye'; };
+const doit = f => f.du || (f.p ? f.avant : 0) || 0;
+const complet = n => n.split(' ').map(m => m.length > 1 && m === m.toUpperCase() ? m[0] + m.slice(1).toLowerCase() : m).join(' ');
+function numeros(t) {                                                      // « 87 12 34 56 », ou plusieurs numéros
+  return (String(t || '').match(/\+?\d[\d .-]{5,}\d/g) || []).map(x => {
+    const d = x.replace(/\D/g, ''), n = d.length === 11 && d.startsWith('689') ? d.slice(3) : d;
+    return n.length === 8 ? { mot: n.match(/../g).join(' '), appel: '+689' + n } : { mot: x.trim(), appel: d };
+  });
+}
+function argent(f) {
+  if (f.s === 'paye' && !f.p) return { mot: 'Tout payé', du: 0 };
+  if (regle(f)) return { mot: 'Tout payé', du: 0 };
+  if (f.flou) return { mot: 'Acompte versé, reste à vérifier', du: 0, alerte: true };
+  return { mot: (f.s === 'non' ? 'Rien versé : ' : 'Reste ') + francs(doit(f)), du: doit(f), alerte: true };
+}
+const fichesDessinees = {}; let tourneeDessinee = '';
+function tournee() {
+  if ($('#onglets').hidden === !!fiches) montrer(vue);
+  const reste = (fiches || []).filter(f => !desCmds(f).every(l => l.l) || (remises[f.g] && remises[f.g].livre === false)), faites = (fiches || []).filter(f => !reste.includes(f));
+  const image = JSON.stringify([reste, faites].map(L => L.map(f => [f, desCmds(f).map(l => [l.c, l.t, l.m, l.k, l.q])])));
+  if (image === tourneeDessinee) return; tourneeDessinee = image;
+  for (const o of [fichesDessinees, minis]) for (const k in o) delete o[k];
+  const T = $('#tournee'); T.replaceChildren(); $('#listelivres').replaceChildren();
+  reste.sort((a, b) => rang(a.u) - rang(b.u) || a.u.localeCompare(b.u));
+  let titre = null, grille = null;
+  for (const f of reste) {
+    const c = f.u ? f.u.replace(/\s*\(.*\)$/, '') : 'Retrait à Mataiea';
+    if (c !== titre) { titre = c; T.append(el('h2', 'commune', c)); grille = el('div', 'fiches'); T.append(grille); }
+    grille.append(fiche(f));
+  }
+  if (!reste.length) T.append(el('p', 'vide', lu ? 'Rien à livrer pour l’instant.' : 'Chargement…'));
+  const L = el('div', 'fiches'); for (const f of faites) L.append(fiche(f)); $('#listelivres').append(L);
+  $('#livres').hidden = !faites.length; $('#livresmot').textContent = 'Livré aujourd’hui (' + faites.length + ')';
+}
+const TEL = 'M5 3.5h3.6l1.7 4.4-2.2 1.6a12 12 0 0 0 6.4 6.4l1.6-2.2 4.4 1.7V19a1.8 1.8 0 0 1-1.9 1.8C10.7 20.3 3.7 13.3 3.2 5.4A1.8 1.8 0 0 1 5 3.5z';
+function fiche(f) {
+  const L = desCmds(f).filter(l => !/^suppl/i.test(l.m)), k = el('article', 'fiche'), faits = L.filter(l => etat(l.c) === 'imprime').length;
+  k.append(el('h3', '', complet(f.n)));
+  const lieu = el('p', 'lieu'); if (f.u) lieu.append(el('b', '', f.u)); if (f.v) lieu.append((f.u ? ' : ' : '') + f.v); if (f.u && !f.v) lieu.append(' : lieu à demander'); if (f.u || f.v) k.append(lieu);
+  if (faits < L.length) k.append(el('p', '', faits ? faits + ' sur ' + L.length + ' imprimés' : L.length > 1 ? 'Pas encore imprimés' : 'Pas encore imprimé'));
+  for (const n of numeros(f.t)) { const a = el('a', 'tel'), s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.append(svg('path', { d: TEL })); a.href = 'tel:' + n.appel; a.append(s, n.mot); k.append(a); }
+  const sous = el('p', 'argent'); k.append(sous);
+  const M = el('div', 'minis');
+  for (const l of L) { const m = el('div', 'mini' + (etat(l.c) === 'imprime' ? '' : ' pas')), b = el('button'); b.type = 'button'; b.setAttribute('aria-label', 'Voir ' + nomDe(l.c) + ' en grand'); b.append(imageDe(l)); b.onclick = () => agrandir(l.c); minis[l.c] = b; m.append(b, el('span', '', nomDe(l.c).slice(0, 34) + (l.q > 1 ? ' × ' + l.q : ''))); M.append(m); }
+  k.append(M);
+  const cases = el('div', 'cases'), b = {}, qui = complet(f.n).split(' ')[0];
+  const boite = (v, mot, f2) => { const x = el('button', 'case'), i = el('i'), s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.append(svg('path', { d: COCHE })); x.type = 'button'; x.setAttribute('role', 'checkbox'); x.setAttribute('aria-label', mot + ', ' + complet(f.n)); x.dataset.remise = v + '-' + f.g; i.append(s); x.append(i, mot); x.onclick = f2; cases.append(x); b[v] = x; };
+  boite('livre', 'Livré', () => remettre(f, 'livre', !livre(f), qui));
+  if (f.s !== 'paye' || f.p) boite('paye', 'Payé', () => remettre(f, 'paye', !regle(f), qui));
+  k.append(cases); fichesDessinees[f.g] = { k, b, f, sous }; return k;
+}
+function remettre(f, quoi, valeur, qui) {
+  const avant = remises[f.g] ? { ...remises[f.g] } : null, base = quoi === 'livre' ? desCmds(f).every(l => l.l) : f.s === 'paye';
+  const r = { ...(avant || {}), cmds: desCmds(f).map(l => l.c), [quoi]: valeur, coche: new Date().toISOString() };
+  if (valeur === base && !volRemises) delete r[quoi];
+  if ('livre' in r || 'paye' in r) remises[f.g] = r; else delete remises[f.g];
+  garde.mettre('remises', remises); if (navigator.vibrate) navigator.vibrate(12); programmer(2200); peindre();
+  const a = argent(f), mot = quoi === 'livre' ? (valeur ? qui + ' : livré.' + (a.alerte ? ' ' + a.mot + '.' : '') : qui + ' : pas livré.') : valeur ? qui + ' : payé.' : qui + ' : pas payé.';
+  annoncer(mot, ['Annuler', () => { if (volRemises) remises[f.g] = { ...r, [quoi]: !valeur, coche: new Date().toISOString() }; else if (avant) remises[f.g] = avant; else if (remises[f.g]) delete remises[f.g]; else remises[f.g] = { cmds: r.cmds, [quoi]: !valeur, coche: new Date().toISOString() }; garde.mettre('remises', remises); annonce = null; programmer(600); peindre(); }], 5000);
+}
+async function envoyerRemises() {
+  volRemises = true; peindre(); const dit = [];
+  for (const g of Object.keys(remises)) {
+    const r = remises[g], f = (fiches || []).find(x => x.g === g); if (!f) { delete remises[g]; continue; }
+    try {
+      await demander({ demande: 'livraison', cmds: r.cmds, ...('livre' in r ? { livre: r.livre } : {}), ...('paye' in r ? { paye: r.paye } : {}) });
+      if ('livre' in r) for (const l of desCmds(f)) l.l = r.livre ? 1 : 0;
+      if ('paye' in r && r.paye && f.s !== 'paye') { f.avant = f.du; f.statutAvant = f.s; f.du = 0; f.s = 'paye'; f.p = true; }
+      else if ('paye' in r && !r.paye && f.p) { f.du = f.avant || 0; f.s = f.statutAvant || 'acompte'; f.p = false; if (!f.du) aRelire = true; }
+      if (remises[g] === r) delete remises[g];
+      ecrit = Date.now(); essais = 0; hors = ''; garderListe();
+      dit.push(complet(f.n).split(' ')[0] + ' : ' + [...('livre' in r ? [r.livre ? 'livré' : 'pas livré'] : []), ...('paye' in r ? [r.paye ? 'payé' : 'pas payé'] : [])].join(' et ') + ', c’est noté.');
+    } catch (e) {
+      if (e && e.dit && !e.refuse) { if (remises[g] === r) delete remises[g]; dit.push(complet(f.n) + ' : ' + e.dit + '. Dis-le à Claude.'); continue; }   // le tableur refuse : inutile d'insister
+      rate(e); if (code) programmer(Math.min(6e4, 4e3 * 2 ** essais++)); break;
+    }
+  }
+  volRemises = false; garde.mettre('remises', remises); composer();
+  if (dit.length) annoncer(dit.join(' '), null, dit.join('').length > 70 ? 12000 : 5000);
+}
+function peindreRemises() {
+  const reste = (fiches || []).filter(f => !livre(f)), route = reste.filter(f => f.u), du = reste.reduce((n, f) => n + argent(f).du, 0);
+  $('#ong-livraison b').textContent = reste.length || '';
+  $('#resume').textContent = !lu ? '' : [plus(route.length, 'commande à livrer', 'commandes à livrer'), plus(reste.length - route.length, 'à retirer', 'à retirer')].join(', ') + (du ? '. ' + francs(du) + ' à encaisser.' : '.');
+  for (const g in fichesDessinees) {
+    const { k, b, f, sous } = fichesDessinees[g], a = argent(f);
+    if (livre(f)) k.dataset.l = 1; else delete k.dataset.l;
+    b.livre.setAttribute('aria-checked', livre(f)); if (b.paye) b.paye.setAttribute('aria-checked', regle(f));
+    sous.textContent = a.mot; sous.classList.toggle('du', !!a.alerte);
+  }
+}
+function montrer(v) {
+  vue = v === 'livraison' ? v : 'imprimer'; garde.mettre('vue', vue); $('#onglets').hidden = !fiches; const vu = fiches ? vue : 'imprimer';
+  for (const x of ['imprimer', 'livraison']) { $('#vue-' + x).hidden = x !== vu; $('#ong-' + x).setAttribute('aria-selected', x === vu); }
+  $('#titre').textContent = vu === 'livraison' ? 'Livraison' : 'Porte-clés à imprimer';
+  for (const c in minis) { const d = minis[c].firstChild; if (d && d.pose) requestAnimationFrame(d.pose); }
+  for (const c in cartes) { const d = cartes[c].photo.firstChild; if (d && d.pose) requestAnimationFrame(d.pose); }
+}
+for (const x of ['imprimer', 'livraison']) $('#ong-' + x).onclick = () => { montrer(x); peindre(); scrollTo(0, 0); };
 
 /* ---------- Une photo en grand ---------- */
 let grandes = {};
@@ -278,19 +395,19 @@ $('#grand').onclose = () => { const k = cartes[ouverte]; ouverte = ''; $('#grand
 
 /* ---------- Entrer, sortir ---------- */
 function demanderCode(mot) {
-  code = ''; garde.mettre('code', null); garde.mettre('liste', null); lignes = []; lu = 0; hors = ''; annonce = null; dessinee = '';
+  code = ''; garde.mettre('code', null); garde.mettre('liste', null); lignes = []; fiches = null; lu = 0; hors = ''; annonce = null; dessinee = '';
   montrerDansAdresse(); if ($('#grand').open) $('#grand').close();
-  for (const s of ['#comptes', '#maj', '#finis', '#impayes', '#rappel', '#pied', '#barre']) $(s).hidden = true;
-  $('#liste').replaceChildren(); $('#listefinis').replaceChildren(); $('#entree').hidden = false; $('#codemot').textContent = mot || '';
+  for (const s of ['#comptes', '#maj', '#finis', '#impayes', '#rappel', '#pied', '#barre', '#onglets', '#vue-livraison']) $(s).hidden = true;
+  for (const s of ['#liste', '#listefinis', '#tournee', '#listelivres', '#resume']) $(s).replaceChildren(); $('#titre').textContent = 'Porte-clés à imprimer'; $('#entree').hidden = false; $('#codemot').textContent = mot || '';
 }
 $('#entree').onsubmit = e => {
   e.preventDefault(); const c = lireCode($('#code').value);
   if (!c) { $('#codemot').textContent = 'Le code a 12 lettres et chiffres.'; return; }
-  code = c; garde.mettre('code', code); attente = garde.lire('attente', {}); $('#code').value = ''; $('#code').blur(); entrer();
+  code = c; garde.mettre('code', code); attente = garde.lire('attente', {}); remises = garde.lire('remises', {}); $('#code').value = ''; $('#code').blur(); entrer();
 };
 $('#oublier').onclick = () => {
-  if (Object.keys(attente).length && !$('#oublier').dataset.sur) { $('#oublier').dataset.sur = 1; $('#oublier').textContent = 'Des cases ne sont pas parties. Oublier quand même ?'; return; }
-  attente = {}; garde.mettre('attente', null); if ('caches' in window) caches.delete('photos').catch(() => {});
+  if (enAttente() && !$('#oublier').dataset.sur) { $('#oublier').dataset.sur = 1; $('#oublier').textContent = 'Des cases ne sont pas parties. Oublier quand même ?'; return; }
+  attente = {}; remises = {}; garde.mettre('attente', null); garde.mettre('remises', null); if ('caches' in window) caches.delete('photos').catch(() => {});
   delete $('#oublier').dataset.sur; $('#oublier').textContent = 'Oublier ce téléphone'; demanderCode('');
 };
 let invite = null;
@@ -304,17 +421,17 @@ function aider() {
 }
 function entrer() {
   $('#entree').hidden = true; $('#pied').hidden = $('#rappel').hidden = false; montrerDansAdresse(); aider();
-  composer(); chargerPhotos(); relire(true); if (Object.keys(attente).length) programmer(400);
+  montrer(vue); composer(); chargerPhotos(); relire(true); if (enAttente()) programmer(400);
 }
 
-addEventListener('hashchange', () => { const c = lireCode(location.hash.slice(1)); if (c && c !== code) { code = c; garde.mettre('code', c); garde.mettre('liste', null); lignes = []; lu = 0; dessinee = ''; entrer(); } });
+addEventListener('hashchange', () => { const c = lireCode(location.hash.slice(1)); if (c && c !== code) { code = c; garde.mettre('code', c); garde.mettre('liste', null); lignes = []; fiches = null; lu = 0; dessinee = ''; entrer(); } });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (Object.keys(attente).length) programmer(0); return; }                              // il range le téléphone : les cases partent tout de suite
-  if (Date.now() - lu > 12e3) relire(); if (Object.keys(attente).length) programmer(300);
+  if (document.hidden) { if (enAttente()) programmer(0); return; }                              // il range le téléphone : les cases partent tout de suite
+  if (Date.now() - lu > 12e3) relire(); if (enAttente()) programmer(300);
 });
-addEventListener('online', () => { essais = 0; hors = ''; relire(true); if (Object.keys(attente).length) programmer(300); });
+addEventListener('online', () => { essais = 0; hors = ''; relire(true); if (enAttente()) programmer(300); });
 addEventListener('offline', () => { hors = 'Pas de connexion.'; peindre(); });
-setInterval(() => { if (!document.hidden) { relire(); if (Object.keys(attente).length && !vol) programmer(0); } }, 45e3);
+setInterval(() => { if (!document.hidden) { relire(); if (enAttente() && !vol && !volRemises) programmer(0); } }, 45e3);
 
 if (!IPHONE) { const m = el('link'); m.rel = 'manifest'; m.href = 'manifest.webmanifest'; document.head.append(m); }   // sur iPhone, l'icône doit garder l'adresse avec le code
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

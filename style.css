@@ -88,10 +88,10 @@ header h1{font-size:clamp(29px,7.6vw,46px)}
 }
 
 #finis{margin-top:36px;padding-top:8px;border-top:2px solid var(--trait)}
-#finis summary,.livres summary{min-height:48px;display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px;cursor:pointer;list-style:none}
-#finis summary::-webkit-details-marker,.livres summary::-webkit-details-marker{display:none}
-#finis summary::before,.livres summary::before{content:"";width:9px;height:9px;margin-inline:4px 2px;border:solid currentColor;border-width:0 3px 3px 0;transform:rotate(-45deg);transition:transform .15s}
-#finis[open] summary::before,.livres[open] summary::before{transform:rotate(45deg)}
+#finis summary,.livres summary,.plustard summary{min-height:48px;display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px;cursor:pointer;list-style:none}
+#finis summary::-webkit-details-marker,.livres summary::-webkit-details-marker,.plustard summary::-webkit-details-marker{display:none}
+#finis summary::before,.livres summary::before,.plustard summary::before{content:"";width:9px;height:9px;margin-inline:4px 2px;border:solid currentColor;border-width:0 3px 3px 0;transform:rotate(-45deg);transition:transform .15s}
+#finis[open] summary::before,.livres[open] summary::before,.plustard[open] summary::before{transform:rotate(45deg)}
 #listefinis{padding-top:14px}
 .note{margin-top:28px;color:var(--doux)}
 #pied{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;margin-top:34px;padding-top:18px;border-top:2px solid var(--trait);color:var(--doux)}
@@ -154,6 +154,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;z-index:3;height:env(safe-
 .fiche .cases{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-top:auto;padding-top:14px}
 .fiche .case{min-height:54px;font-size:17px;white-space:normal;line-height:1.15}
 .fiche[data-l] .case[aria-checked=false]{background:#ffffffa6}
-.livres{margin-top:34px;padding-top:8px;border-top:2px solid var(--trait)}
-.livres>div{padding-top:14px}
+.fiche[data-l] [data-remise^=tard]{display:none}
+.livres,.plustard{margin-top:34px;padding-top:8px;border-top:2px solid var(--trait)}
+.livres>div,.plustard>div{padding-top:14px}
+.plustard+.livres{margin-top:10px}
 @media(max-width:560px){#onglets .large{gap:4px;padding-inline:max(8px,env(safe-area-inset-left,0px))}}

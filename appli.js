@@ -26,13 +26,15 @@ const montrerDansAdresse = () => history.replaceState(null, '', location.pathnam
 let lignes = code ? garde.lire('liste', { lignes: [] }).lignes : [], fiches = code ? garde.lire('liste', {}).fiches || null : null, lu = code ? garde.lire('liste', {}).lu || 0 : 0;
 let attente = code ? garde.lire('attente', {}) : {};                       // cases pas encore dans le tableur : { CMD: { etat, avant, coche } }
 let remises = code ? garde.lire('remises', {}) : {};                       // « Livré » et « Payé » pas encore dans le tableur : { commande: { cmds, livre, paye, coche } }
+let tard = code ? garde.lire('tard', {}) : {}, tardDit = code ? garde.lire('tarddit', {}) : {};   // « Plus tard » : { commande: depuis quand } ; tardDit = ce que le script n'a pas encore ('' = décoché)
+let partage = false;                                                       // le script du tableur (version 5) partage « Plus tard » entre les téléphones ; avant lui, la case reste dans ce téléphone
 let volRemises = false, vue = garde.lire('vue', 'imprimer');
 let vol = null, ecrit = 0, essais = 0, minuteur = 0, lecture = false, aRelire = false, hors = '', annonce = null, dessinee = '', ouverte = '';
 const photos = {}, cartes = {}, tout = {}, minis = {};
 const ligne = c => lignes.find(l => l.c === c);
 const tab = l => l && l.k !== 'refaire' ? l.k : '';                         // ce que dit le tableur
 const etat = c => attente[c] ? attente[c].etat : tab(ligne(c));
-const enAttente = () => Object.keys(attente).length + Object.keys(remises).length;
+const enAttente = () => Object.keys(attente).length + Object.keys(remises).length + (partage ? Object.keys(tardDit).length : 0);
 const garderListe = () => garde.mettre('liste', { lignes, fiches, lu });
 
 async function demander(corps) {
@@ -55,10 +57,14 @@ async function relire(clic) {
     const r = await demander({ demande: 'liste' });
     if (code !== avecCode) return;
     hors = '';
-    if (debut >= ecrit && !vol && !volRemises) { lignes = r.lignes; fiches = r.fiches || null; lu = debut; garderListe(); faireLeTri(); composer(); chargerPhotos(); }
+    if (debut >= ecrit && !vol && !volRemises) { lignes = r.lignes; fiches = r.fiches || null; lu = debut; prendreTard(r); garderListe(); faireLeTri(); composer(); chargerPhotos(); }
     else if (vol || volRemises) aRelire = true; else setTimeout(relire, 1200);           // une case est partie pendant la lecture : cette liste est déjà vieille
   } catch (e) { rate(e); }
   finally { lecture = false; peindreMaj(); }
+}
+function prendreTard(r) {
+  partage = !!r.tard; if (!partage) return;
+  tard = { ...r.tard }; for (const g in tardDit) if (tardDit[g]) tard[g] = tard[g] || tardDit[g]; else delete tard[g];
 }
 function rate(e) {
   if (e && e.refuse) return demanderCode('Ce code n’est pas le bon.');
@@ -69,7 +75,10 @@ function faireLeTri() {                                                    // ca
   garde.mettre('attente', attente);
   for (const g of Object.keys(remises)) if (fiches && !fiches.some(f => f.g === g) || Date.now() - Date.parse(remises[g].coche) > 3 * 864e5) delete remises[g];
   garde.mettre('remises', remises);
+  for (const o of [tard, tardDit]) for (const g of Object.keys(o)) if (fiches && !fiches.some(f => f.g === g)) delete o[g];
+  garderTard();
 }
+const garderTard = () => { garde.mettre('tard', tard); garde.mettre('tarddit', tardDit); };
 
 /* ---------- Noter dans le tableur ---------- */
 function mettre(c, e) {
@@ -84,6 +93,7 @@ async function envoyer() {
   if (vol || volRemises || !code || !enAttente()) return;
   if (Object.keys(attente).length) await envoyerCases();
   if (code && !hors && Object.keys(remises).length) await envoyerRemises();
+  if (code && !hors && partage && Object.keys(tardDit).length) await envoyerTard();
   if (code && !hors && enAttente()) programmer(600);
   if (aRelire) { aRelire = false; setTimeout(relire, 1200); }
 }
@@ -324,23 +334,30 @@ function ou(f) {
 }
 const genre = f => ou(f) ? 'livraison' : 'retrait';
 const pret = f => desCmds(f).every(l => /^suppl/i.test(l.m) || etat(l.c) === 'imprime');
+const plusTard = f => f.g in tard && genre(f) === 'livraison';
 const fichesDessinees = {}; let tourneeDessinee = '';
 function tournee() {
   if ($('#onglets').hidden === !!fiches) montrer(vue);
   const reste = (fiches || []).filter(f => !desCmds(f).every(l => l.l) || (remises[f.g] && remises[f.g].livre === false)), faites = (fiches || []).filter(f => !reste.includes(f));
-  const image = JSON.stringify([reste, faites].map(L => L.map(f => [f, desCmds(f).map(l => [l.c, l.t, l.m, etat(l.c), l.q])])));
+  const image = JSON.stringify([reste, faites].map(L => L.map(f => [f, tard[f.g], desCmds(f).map(l => [l.c, l.t, l.m, etat(l.c), l.q])])));
   if (image === tourneeDessinee) return; tourneeDessinee = image;
   for (const o of [fichesDessinees, minis]) for (const k in o) delete o[k];
   const trier = { livraison: (a, b) => rang(ou(a)) - rang(ou(b)) || avance(ou(a), a.v, a.pos) - avance(ou(b), b.v, b.pos) || ou(a).localeCompare(ou(b)), retrait: (a, b) => pret(b) - pret(a) || complet(a.n).localeCompare(complet(b.n)) };
   const titre = { livraison: f => ou(f).replace(/\s*\(.*\)$/, ''), retrait: f => pret(f) ? 'Prêt à retirer' : 'Pas encore imprimé' };
   for (const v in MOT) {
-    const T = $('#vue-' + v + ' .tournee'), D = $('#vue-' + v + ' .livres'), A = reste.filter(f => genre(f) === v).sort(trier[v]), B = faites.filter(f => genre(f) === v), L = el('div', 'fiches');
+    const T = $('#vue-' + v + ' .tournee'), D = $('#vue-' + v + ' .livres'), A = reste.filter(f => genre(f) === v && !plusTard(f)).sort(trier[v]), B = faites.filter(f => genre(f) === v), L = el('div', 'fiches');
     T.replaceChildren(); let quel = null, grille = null;
     for (const f of A) {
       const c = titre[v](f); if (c !== quel) { quel = c; T.append(el('h2', 'commune', c)); grille = el('div', 'fiches'); T.append(grille); }
       grille.append(fiche(f));
     }
-    if (!A.length) T.append(el('p', 'vide', !lu ? 'Chargement…' : v === 'livraison' ? 'Rien à livrer pour l’instant.' : 'Aucun retrait pour l’instant.'));
+    const C = v === 'livraison' ? reste.filter(plusTard).sort(trier[v]) : [];
+    if (!A.length) T.append(el('p', 'vide', !lu ? 'Chargement…' : C.length ? 'Rien d’autre à livrer aujourd’hui.' : v === 'livraison' ? 'Rien à livrer pour l’instant.' : 'Aucun retrait pour l’instant.'));
+    if (v === 'livraison') {                                               // sorties de la tournée du jour ; si le client écrit depuis, son nom se voit sans déplier
+      const P = $('#plustard'), M = el('div', 'fiches'), dit = C.filter(f => (f.msg || []).some(m => Date.parse(m[0]) > Date.parse(tard[f.g]))).map(f => complet(f.n).split(' ')[0]);
+      for (const f of C) M.append(fiche(f)); P.querySelector('div').replaceChildren(M);
+      P.hidden = !C.length; P.querySelector('summary').textContent = 'Plus tard (' + C.length + ')' + (dit.length ? ' : ' + dit.join(', ') + (dit.length > 1 ? ' ont écrit' : ' a écrit') : '');
+    }
     for (const f of B) L.append(fiche(f)); D.querySelector('div').replaceChildren(L);
     D.hidden = !B.length; D.querySelector('summary').textContent = MOT[v][0].toUpperCase() + MOT[v].slice(1) + ' aujourd’hui (' + B.length + ')';
   }
@@ -409,7 +426,21 @@ function fiche(f) {
   const boite = (v, mot, f2) => { const x = el('button', 'case'), i = el('i'), s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.append(svg('path', { d: COCHE })); x.type = 'button'; x.setAttribute('role', 'checkbox'); x.setAttribute('aria-label', mot + ', ' + complet(f.n)); x.dataset.remise = v + '-' + f.g; i.append(s); x.append(i, mot); x.onclick = f2; cases.append(x); b[v] = x; };
   boite('livre', u ? 'Livré' : 'Récupéré', () => remettre(f, 'livre', !livre(f), qui));
   if (f.s !== 'paye' || f.p) boite('paye', 'Payé', () => remettre(f, 'paye', !regle(f), qui));
+  if (u && !desCmds(f).every(l => l.l)) boite('tard', 'Plus tard', () => repousser(f, !(f.g in tard), qui));
   k.append(cases); fichesDessinees[f.g] = { k, b, f, sous }; return k;
+}
+// « Plus tard » : la commande sort de la tournée du jour et se range en bas de l'onglet. Rien ne change dans le tableur.
+function repousser(f, oui, qui) {
+  const avant = tard[f.g] || '', noter = q => { if (q) tard[f.g] = q; else delete tard[f.g]; tardDit[f.g] = q; garderTard(); tournee(); peindre(); if (partage) programmer(1500); };
+  if (navigator.vibrate) navigator.vibrate(12);
+  noter(oui ? new Date().toISOString() : '');
+  annoncer(qui + (oui ? ' : plus tard, en bas de la page.' : ' : de retour dans la tournée.'), ['Annuler', () => { annonce = null; noter(avant); }], 5000);
+}
+async function envoyerTard() {
+  const lot = { ...tardDit }, fini = () => { for (const g in lot) if (tardDit[g] === lot[g]) delete tardDit[g]; garderTard(); };
+  try { await demander({ demande: 'tard', tard: lot }); fini(); ecrit = Date.now(); essais = 0; hors = ''; }
+  catch (e) { if (e && e.dit && !e.refuse) return fini(); rate(e); if (code) programmer(Math.min(6e4, 4e3 * 2 ** essais++)); }
+  peindre();
 }
 function remettre(f, quoi, valeur, qui) {
   const avant = remises[f.g] ? { ...remises[f.g] } : null, base = quoi === 'livre' ? desCmds(f).every(l => l.l) : f.s === 'paye';
@@ -442,14 +473,14 @@ async function envoyerRemises() {
 }
 function peindreRemises() {
   for (const v in MOT) {
-    const L = (fiches || []).filter(f => !livre(f) && genre(f) === v), du = L.reduce((n, f) => n + argent(f).du, 0), p = L.filter(pret).length, r = v === 'retrait';
+    const L = (fiches || []).filter(f => !livre(f) && genre(f) === v && !plusTard(f)), du = L.reduce((n, f) => n + argent(f).du, 0), p = L.filter(pret).length, r = v === 'retrait';
     $('#ong-' + v + ' b').textContent = L.length || '';
     $('#vue-' + v + ' .resume').textContent = !lu || !L.length ? '' : plus(L.length, r ? 'commande à retirer' : 'commande à livrer', r ? 'commandes à retirer' : 'commandes à livrer') + (r && p < L.length ? ', dont ' + plus(p, 'prête', 'prêtes') : '') + '.' + (du ? ' ' + francs(du) + ' à encaisser.' : '');
   }
   for (const g in fichesDessinees) {
     const { k, b, f, sous } = fichesDessinees[g], a = argent(f);
     if (livre(f)) k.dataset.l = 1; else delete k.dataset.l;
-    b.livre.setAttribute('aria-checked', livre(f)); if (b.paye) b.paye.setAttribute('aria-checked', regle(f));
+    b.livre.setAttribute('aria-checked', livre(f)); if (b.paye) b.paye.setAttribute('aria-checked', regle(f)); if (b.tard) b.tard.setAttribute('aria-checked', f.g in tard);
     sous.textContent = a.mot; sous.classList.toggle('du', !!a.alerte);
   }
 }
@@ -480,16 +511,16 @@ function demanderCode(mot) {
   code = ''; garde.mettre('code', null); garde.mettre('liste', null); lignes = []; fiches = null; lu = 0; hors = ''; annonce = null; dessinee = '';
   montrerDansAdresse(); if ($('#grand').open) $('#grand').close();
   for (const s of ['#comptes', '#maj', '#finis', '#impayes', '#rappel', '#pied', '#barre', '#onglets', '#vue-livraison', '#vue-retrait']) $(s).hidden = true;
-  for (const s of ['#liste', '#listefinis']) $(s).replaceChildren(); for (const e of document.querySelectorAll('.tournee,.livres>div,.resume')) e.replaceChildren(); tourneeDessinee = ''; $('#titre').textContent = ONGLETS.imprimer; $('#entree').hidden = false; $('#codemot').textContent = mot || '';
+  for (const s of ['#liste', '#listefinis']) $(s).replaceChildren(); for (const e of document.querySelectorAll('.tournee,.livres>div,.plustard>div,.resume')) e.replaceChildren(); tourneeDessinee = ''; $('#titre').textContent = ONGLETS.imprimer; $('#entree').hidden = false; $('#codemot').textContent = mot || '';
 }
 $('#entree').onsubmit = e => {
   e.preventDefault(); const c = lireCode($('#code').value);
   if (!c) { $('#codemot').textContent = 'Le code a 12 lettres et chiffres.'; return; }
-  code = c; garde.mettre('code', code); attente = garde.lire('attente', {}); remises = garde.lire('remises', {}); $('#code').value = ''; $('#code').blur(); entrer();
+  code = c; garde.mettre('code', code); attente = garde.lire('attente', {}); remises = garde.lire('remises', {}); tard = garde.lire('tard', {}); tardDit = garde.lire('tarddit', {}); $('#code').value = ''; $('#code').blur(); entrer();
 };
 $('#oublier').onclick = () => {
   if (enAttente() && !$('#oublier').dataset.sur) { $('#oublier').dataset.sur = 1; $('#oublier').textContent = 'Des cases ne sont pas parties. Oublier quand même ?'; return; }
-  attente = {}; remises = {}; garde.mettre('attente', null); garde.mettre('remises', null); if ('caches' in window) caches.delete('photos').catch(() => {});
+  attente = {}; remises = {}; tard = {}; tardDit = {}; for (const k of ['attente', 'remises', 'tard', 'tarddit']) garde.mettre(k, null); if ('caches' in window) caches.delete('photos').catch(() => {});
   delete $('#oublier').dataset.sur; $('#oublier').textContent = 'Oublier ce téléphone'; demanderCode('');
 };
 let invite = null;

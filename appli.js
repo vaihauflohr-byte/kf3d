@@ -306,7 +306,7 @@ function argent(f) {
 }
 /* ---------- L'ordre de la route, depuis Mataiea ---------- */
 // Le script du tableur demande à Google Maps où est chaque lieu (pos). Sinon, quelques lieux connus de Tahiti (latitude, longitude).
-const REPERES = [[/chez nous deux/, -17.5356, -149.5585], [/cheval d'or|taunoa/, -17.5281, -149.5619], [/magasin sabine/, -17.5424, -149.3467], [/tiamao/, -17.7505, -149.5511], [/poste de punaauia/, -17.6228, -149.6128], [/restaurant linda/, -17.6195, -149.6138], [/jurion|concept grill/, -17.6045, -149.6127],
+const REPERES = [[/chez nous deux/, -17.5356, -149.5585], [/quai des ferr|gare maritime/, -17.5346, -149.5691], [/cheval d'or|taunoa/, -17.5281, -149.5619], [/magasin sabine/, -17.5424, -149.3467], [/tiamao/, -17.7505, -149.5511], [/poste de punaauia/, -17.6228, -149.6128], [/restaurant linda/, -17.6195, -149.6138], [/jurion|concept grill/, -17.6045, -149.6127],
   [/poly(?:nesie)?(?: la)? ?1(?:ere|re)|pamatai/, -17.5515, -149.5839], [/archives/, -17.5532, -149.578], [/hhst|tipaerui/, -17.5566, -149.5702], [/\bdaf\b|affaires foncieres/, -17.5415, -149.5659],
   [/tip ?top|titioro/, -17.5427, -149.5536], [/hippodrome/, -17.5372, -149.538], [/carrefour arue|arue carrefour/, -17.5282, -149.5376], [/\bedt\b/, -17.5248, -149.5253]];
 // Le sens de la marche dans chaque commune (vers le nord, vers l'est), en partant de Mataiea par la côte ouest.
@@ -349,7 +349,7 @@ function tournee() {
 // Le lieu, comme Google Maps le comprend : « En face de Carrefour Arue (avant 15 h) » donne « Carrefour Arue ». Un lien ou des coordonnées écrits dans la case passent avant.
 const PRES = "(?:juste )?(?:en face|face|a cote|a l'arriere|derriere|devant|pres|a proximite|proche|au dessus|en dessous|a l'entree|au niveau|avant|apres|entre|vers)(?: (?:de l'|de la|de|du|des|d'|a l'|a la|au|aux|a|le|la|les|l'))?";
 const VAGUE = /^(?:\S+ )?(?:residence|maison|domicile|immeuble|batiment|parking|arret(?: de bus)?|bord de route|ecole|college|magasin|travail)$/;
-const ICI = [[/poly(?:nesie)?(?: la)? ?1(?:ere|re)/, 'Polynésie la 1ère'], [/^(?:rond ?point )?(?:unif|upf)$/, "Université de la Polynésie française"], [/^daf$/, 'Direction des affaires foncières']];
+const ICI = [[/poly(?:nesie)?(?: la)? ?1(?:ere|re)/, 'Polynésie la 1ère'], [/^(?:rond ?point )?(?:unif|upf)$/, "Université de la Polynésie française"], [/^daf$/, 'Direction des affaires foncières'], [/^(?:quai des ferr|gare maritime)/, 'Gare maritime de Papeete']];
 function carte(u, v) {
   if (/^Commune/.test(u)) u = '';
   const lien = v.match(/https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]{2,6}\/maps|maps\.google\.[a-z.]{2,6}|maps\.apple\.com)[^\s;]*/i); if (lien) return lien[0];

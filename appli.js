@@ -196,21 +196,24 @@ function dessiner(l) {                                                     // pa
 /* ---------- La liste ---------- */
 let commandes = [], finies = [];
 function composer() {
-  const G = new Map(), rien = new Set();
+  const G = new Map();
   for (const l of lignes) {
     if (l.l || /^suppl/i.test(l.m)) continue;                              // déjà remis ; un supplément suit sa commande tout seul
-    const e = etat(l.c); if (l.s === 'non' && !e) { rien.add(prenom(l.cl)); continue; }
     if (!G.has(l.g)) G.set(l.g, { id: l.g, client: prenom(l.cl), quand: l.w, arts: [] });
-    G.get(l.g).arts.push(l);
+    // Rien de versé (client connu dispensé d'acompte, ou commande inscrite à la demande d'Olivier) : elle est dans le tableur, donc elle s'imprime.
+    // Avant le 28/12 elle restait cachée (« Pas dans la liste, rien n'est versé ») : Bélinda et Herenui Clark n'apparaissaient pas.
+    G.get(l.g).arts.push(l); if (l.s === 'non') G.get(l.g).rien = true;
   }
   commandes = []; finies = [];
   for (const g of G.values()) {
+    const f = g.rien && (fiches || []).find(x => x.g === g.id), a = f && argent(f);   // les mêmes mots que sur la fiche de retrait ; « Payé » coché : la mention part
+    g.versement = !g.rien ? '' : !a ? 'Rien versé' : a.alerte && f.s === 'non' ? a.mot : '';
     const fini = g.arts.every(l => tab(l) === 'imprime' && !attente[l.c]);  // elle quitte la liste quand tout est noté dans le tableur
     (fini ? finies : commandes).push(g);
   }
   finies.reverse();
-  const image = JSON.stringify([commandes, finies].map(L => L.map(g => [g.id, g.client, g.quand, g.arts.map(l => [l.c, l.t, l.m, l.f, l.r, l.p, l.q, !!photos[l.c]])])).concat([[...rien]]));
-  if (image !== dessinee) { dessinee = image; construire([...rien]); }
+  const image = JSON.stringify([commandes, finies].map(L => L.map(g => [g.id, g.client, g.quand, g.versement, g.arts.map(l => [l.c, l.t, l.m, l.f, l.r, l.p, l.q, !!photos[l.c]])])));
+  if (image !== dessinee) { dessinee = image; construire(); }
   tournee(); peindre();
 }
 const COCHE = 'M5 12.5l4.6 4.6L19 7.4';
@@ -228,13 +231,13 @@ function cocher(cmds, e) {
   const avant = cmds.map(c => [c, etat(c)]); for (const c of cmds) mettre(c, e); peindre();
   annoncer((cmds.length > 1 ? cmds.length + ' porte-clés' : nomDe(cmds[0])) + ' : ' + MOTS[e].toLowerCase() + '.', ['Annuler', () => { for (const [c, x] of avant) mettre(c, x); annonce = null; peindre(); }], 5000);
 }
-function construire(rien) {
+function construire() {
   for (const o of [cartes, tout]) for (const k in o) delete o[k];
   const poser = (L, ou) => {
     ou.replaceChildren();
     for (const g of L) {
       const n = g.arts.length, s = el('section', 'cmd' + (n < 2 ? ' seul' : n > 3 ? ' longue' : '')); s.style.setProperty('--n', Math.min(n, 5));
-      const tete = el('div', 'tete'), t = el('div'); t.append(el('h2', '', g.client)); if (g.quand) t.append(el('p', '', g.quand)); tete.append(t);
+      const tete = el('div', 'tete'), t = el('div'); t.append(el('h2', '', g.client)); if (g.quand) t.append(el('p', '', g.quand)); if (g.versement) t.append(el('p', 'rien', g.versement)); tete.append(t);
       if (n > 1) {
         const gestes = el('div', 'gestes'); tout[g.id] = {};
         for (const [e, mot] of [['encours', 'Tout en cours'], ['imprime', 'Tout imprimé']]) {
@@ -258,7 +261,6 @@ function construire(rien) {
   poser(commandes, $('#liste')); poser(finies, $('#listefinis'));
   if (!commandes.length) $('#liste').append(el('p', 'vide', lu ? 'Rien à imprimer pour l’instant. Les prochaines commandes arriveront ici.' : 'Chargement des commandes…'));
   $('#finis').hidden = !finies.length; $('#finismot').textContent = 'Imprimé, pas encore remis (' + finies.reduce((n, g) => n + g.arts.length, 0) + ')';
-  $('#impayes').hidden = !rien.length; $('#impayes').textContent = 'Pas dans la liste, rien n’est versé : ' + rien.join(', ') + '.';
 }
 const poserCases = (b, v) => { for (const k in b) b[k].setAttribute('aria-checked', v === k); };
 function peindre() {

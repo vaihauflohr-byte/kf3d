@@ -50,6 +50,7 @@ header h1{font-size:clamp(29px,7.6vw,46px)}
 .longue .tete>div:first-child{flex:1 1 240px}
 .tete h2{font-size:25px;overflow-wrap:anywhere}
 .tete p{color:var(--doux);margin-top:3px}
+.tete p.rien{color:var(--alerte);font-weight:800}
 .gestes{display:flex;flex-wrap:wrap;gap:8px}
 .gestes button,#pied button{min-height:44px;padding:0 15px;border:2px solid var(--trait);border-radius:22px;background:none;font-weight:700}
 .grille{display:grid;gap:12px;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
